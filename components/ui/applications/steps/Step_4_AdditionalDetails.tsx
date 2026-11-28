@@ -12,6 +12,7 @@ export type Step4Values = {
   totalExperience: string;
   existingEmi: string;
   existingLiability: string;
+  certificates?: PickedFile[];
 };
 
 type Props = {

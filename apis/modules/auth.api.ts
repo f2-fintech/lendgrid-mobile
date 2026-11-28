@@ -341,6 +341,8 @@ export const registerUserApi = async (payload: {
   referralCode?: string;
   aggregatorType?: string;
   isOmsEnabled?: boolean;
+  hasRegisteredBusiness?: boolean;
+  fixedCommissionPercent?: number;
 }) => {
   const query = `
     mutation CreateUser($createUserInput: CreateUserDto!) {

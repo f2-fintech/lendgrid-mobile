@@ -19,6 +19,7 @@ type IconItem = { name: string; label: string };
 
 type Props = {
   nextRoute?: string;
+  isReady?: boolean;
   iconDurationMs?: number;
   holdMs?: number;
   repeatCount?: number;
@@ -33,6 +34,7 @@ const DEFAULT_SEQUENCE: IconItem[] = [
 
 export default function CustomSplashScreen({
   nextRoute = "/(tab)",
+  isReady = true,
   iconDurationMs = 800,
   holdMs = 300,
   repeatCount = 1,
@@ -40,6 +42,16 @@ export default function CustomSplashScreen({
 }: Props) {
   const theme = useTheme();
   const logoSource = theme.dark ? LogoDark : LogoLight;
+
+  const nextRouteRef = useRef(nextRoute);
+  useEffect(() => {
+    nextRouteRef.current = nextRoute;
+  }, [nextRoute]);
+
+  const isReadyRef = useRef(isReady);
+  useEffect(() => {
+    isReadyRef.current = isReady;
+  }, [isReady]);
 
   // icon loop animation
   const iconAnim = useRef(new Animated.Value(0)).current;
@@ -54,6 +66,24 @@ export default function CustomSplashScreen({
 
   useEffect(() => {
     isUnmountedRef.current = false;
+
+    const navigateWhenReady = () => {
+      if (isUnmountedRef.current) return;
+      if (isReadyRef.current) {
+        router.replace(nextRouteRef.current as any);
+      } else {
+        const interval = setInterval(() => {
+          if (isUnmountedRef.current) {
+            clearInterval(interval);
+            return;
+          }
+          if (isReadyRef.current) {
+            clearInterval(interval);
+            router.replace(nextRouteRef.current as any);
+          }
+        }, 80);
+      }
+    };
 
     const playIconLoop = () => {
       const playIcon = (i: number) => {
@@ -85,7 +115,7 @@ export default function CustomSplashScreen({
           if (nextIdx === 0) {
             loopsDoneRef.current += 1;
             if (loopsDoneRef.current >= Math.max(1, repeatCount)) {
-              router.replace(nextRoute);
+              navigateWhenReady();
               return;
             }
           }

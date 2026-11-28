@@ -251,6 +251,12 @@ export default function ProfileScreen() {
 
   // ---------------- MAP USER PROFILE TO FORM (For Aggregator Members) ----------------
   useEffect(() => {
+    if (user?.role?.toUpperCase() === "AGGREGATOR_MEMBER") {
+      setIsAggregatorMember(true);
+    }
+  }, [user?.role]);
+
+  useEffect(() => {
     if (!isAggregatorMember || !user) return;
 
     const { firstName, lastName } = splitName(user.username);
@@ -320,6 +326,16 @@ export default function ProfileScreen() {
     } as any);
   }, [aggProfile, dispatch, isOmsStaff, methods]);
 
+  const hasRegisteredBusiness = methods.watch("hasRegisteredBusiness");
+  const isFreelance =
+    hasRegisteredBusiness === false || aggProfile?.hasRegisteredBusiness === false;
+
+  useEffect(() => {
+    if (isFreelance && activeTab === "business") {
+      setActiveTab("profile");
+    }
+  }, [isFreelance, activeTab]);
+
   // ---------------- LOADING STATES ----------------
   if (
     !authLoaded ||
@@ -379,6 +395,12 @@ export default function ProfileScreen() {
         });
       }
 
+      if (isAggregatorMember || isOmsStaff) {
+        setIsEditMode(false);
+        showSnack("Profile updated successfully");
+        return;
+      }
+
       const normalizedDocuments = {
         aadhaarFront: toDocUrl(values.documents?.aadhaarFront),
         aadhaarBack: toDocUrl(values.documents?.aadhaarBack),
@@ -396,7 +418,7 @@ export default function ProfileScreen() {
       if (aggProfile?._id) {
         await updateAgg.mutateAsync({
           id: aggProfile?._id,
-
+          hasRegisteredBusiness: values.hasRegisteredBusiness,
           companyName: values.companyName,
           businessType: values.businessType,
           registeredAddress: values.registeredAddress,
@@ -438,7 +460,7 @@ export default function ProfileScreen() {
   };
 
   const renderTab = () => {
-    if (isOmsStaff) {
+    if (isOmsStaff || isAggregatorMember) {
       return <ProfileTab uiState={formContextValue} onSnack={showSnack} />;
     }
 
@@ -446,6 +468,7 @@ export default function ProfileScreen() {
       case "profile":
         return <ProfileTab uiState={formContextValue} onSnack={showSnack} />;
       case "business":
+        if (isFreelance) return null;
         return <BusinessTab uiState={formContextValue} />;
       case "banking":
         return <BankingTab uiState={formContextValue} />;
@@ -542,7 +565,7 @@ export default function ProfileScreen() {
           )}
         </View>
 
-        {!isOmsStaff && (
+        {!isOmsStaff && !isAggregatorMember && (
           <View
             style={{
               flexDirection: "row",
@@ -559,7 +582,15 @@ export default function ProfileScreen() {
                 label: "Profile",
                 icon: "person-circle-outline",
               },
-              { key: "business", label: "Business", icon: "briefcase-outline" },
+              ...(!isFreelance
+                ? [
+                    {
+                      key: "business",
+                      label: "Business",
+                      icon: "briefcase-outline",
+                    },
+                  ]
+                : []),
               { key: "banking", label: "Banking", icon: "business-outline" },
               { key: "kyc", label: "KYC", icon: "shield-checkmark-outline" },
             ].map((tab) => (

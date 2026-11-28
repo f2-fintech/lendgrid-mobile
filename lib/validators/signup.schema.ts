@@ -6,6 +6,7 @@ export const signUpSchema = z
     userType: z.string().optional(),
     agreeToTerms: z.boolean().optional(),
     referralCode: z.string().optional(),
+    referralType: z.string().optional(),
     parentCompanyName: z.string().optional(),
 
     fullName: z.string().min(2, "Full name must be at least 2 characters"),
@@ -16,6 +17,7 @@ export const signUpSchema = z
       .toLowerCase()
       .trim(),
 
+    hasRegisteredBusiness: z.boolean().optional(),
     companyName: z.string().optional(),
 
     contact: z
@@ -44,8 +46,18 @@ export const signUpSchema = z
       });
     }
 
+    const isMember = data.role === "AGGREGATOR_MEMBER";
+    const isFreelancer = data.hasRegisteredBusiness === false;
+    if (!isMember && (!data.referralCode || !data.referralCode.trim())) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Referral code is required",
+        path: ["referralCode"],
+      });
+    }
     if (
-      !data.referralCode &&
+      !isMember &&
+      !isFreelancer &&
       (!data.companyName || data.companyName.trim().length < 2)
     ) {
       ctx.addIssue({

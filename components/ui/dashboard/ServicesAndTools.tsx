@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Dimensions, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { Feather, FontAwesome } from '@expo/vector-icons';
 import { useTheme } from 'react-native-paper';
 import { useRouter } from 'expo-router';
@@ -9,11 +9,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAppConfig } from '@/contexts/ConfigContext';
 import { decodeJwt } from '@/lib/utils/utils';
 import { DRAWER_ITEMS, DrawerRoute } from '@/app/(tab)/_layout';
-
-const { width } = Dimensions.get('window');
-const COLUMN_COUNT = 3;
-// Calculate item width accounting for padding on the sides
-const ITEM_WIDTH = (width - 40) / COLUMN_COUNT; 
 
 const PRIORITY_ORDER: Record<string, number> = {
   "/create-application": 1,
@@ -135,7 +130,7 @@ export default function ServicesAndTools() {
         {visibleItems.map((item, index) => (
           <TouchableOpacity 
             key={`${item.route}-${index}`} 
-            style={[styles.itemContainer, { width: ITEM_WIDTH }]}
+            style={styles.itemContainer}
             activeOpacity={0.7}
             onPress={() => handleNavigate(item.route)}
           >
@@ -188,8 +183,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   itemContainer: {
+    width: '33.333%',
     alignItems: 'center',
-    marginBottom: 24,
+    marginBottom: 20,
     paddingHorizontal: 4,
   },
   iconWrapper: {
@@ -206,5 +202,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     paddingHorizontal: 2,
     lineHeight: 16,
+    minHeight: 34,
   },
 });

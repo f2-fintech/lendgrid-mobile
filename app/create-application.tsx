@@ -13,6 +13,11 @@ export default function CreateApplicationScreen() {
     loanType?: string;
     loanCategory?: "secured" | "unsecured";
     productId?: string;
+    companyId?: string;
+    partnerName?: string;
+    customerId?: string;
+    applicationId?: string;
+    editMode?: string;
   }>();
   const navigation = useNavigation();
   const theme = useTheme();
@@ -21,7 +26,14 @@ export default function CreateApplicationScreen() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerShown: true,
-      title: config.isReviewMode ? `Create ${config.terminology.loanWord}` : "Create Application",
+      title:
+        params.editMode === "true"
+          ? "Edit Application"
+          : params.partnerName
+          ? `Apply: ${params.partnerName}`
+          : config.isReviewMode
+          ? `Create ${config.terminology.loanWord}`
+          : "Create Application",
 
       headerStyle: { backgroundColor: theme.colors.background },
       headerTintColor: theme.colors.onSurface,
@@ -43,7 +55,16 @@ export default function CreateApplicationScreen() {
 
       headerRight: () => <AppsHeaderRight />,
     });
-  }, [navigation, router, theme.colors.background, theme.colors.onSurface, config.isReviewMode, config.terminology.loanWord]);
+  }, [
+    navigation,
+    router,
+    theme.colors.background,
+    theme.colors.onSurface,
+    config.isReviewMode,
+    config.terminology.loanWord,
+    params.partnerName,
+    params.editMode,
+  ]);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
@@ -51,8 +72,19 @@ export default function CreateApplicationScreen() {
         showHeader={false as any}
         initialLoanType={params.loanType}
         initialLoanCategory={params.loanCategory}
+        guestCompanyId={params.companyId}
+        partnerName={params.partnerName}
+        editMode={params.editMode === "true"}
+        initialCustomerId={params.customerId}
+        initialApplicationId={params.applicationId}
         onClose={() => router.back()}
-        onSuccess={() => router.replace("/applications")}
+        onSuccess={() => {
+          if (params.companyId) {
+            router.back();
+          } else {
+            router.replace("/applications");
+          }
+        }}
       />
     </View>
   );

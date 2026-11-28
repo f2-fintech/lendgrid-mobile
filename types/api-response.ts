@@ -118,6 +118,7 @@ export type AggregatorProfile = {
   _id: string;
   userId: string;
   companyName: string;
+  hasRegisteredBusiness?: boolean;
   businessType?: BusinessType;
   registeredAddress?: string;
   city?: string;

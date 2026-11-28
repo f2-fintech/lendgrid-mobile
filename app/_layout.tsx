@@ -29,6 +29,7 @@ import { syncPushTokenForCurrentUser } from "@/lib/utils/pushSession";
 import { decodeJwt } from "@/lib/utils/utils";
 import { setTheme } from "@/redux/features/themeSlice";
 import { ConfigProvider } from "@/contexts/ConfigContext";
+import * as Linking from "expo-linking";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => {
@@ -299,8 +300,48 @@ export default function RootLayout() {
         }
       });
 
+    const urlSubscription = Linking.addEventListener("url", async ({ url }) => {
+      if (!url) return;
+      const isSignup =
+        url.includes("/signup") ||
+        url.includes("lendgridmobile://signup");
+
+      if (isSignup) {
+        const match = RegExp("[?&]ref=([^&\\s#]*)").exec(url);
+        const ref = match ? decodeURIComponent(match[1].replace(/\+/g, " ")).trim() : "";
+        const extractParam = (p: string) => {
+          const m = RegExp("[?&]" + p + "=([^&\\s#]*)").exec(url);
+          return m ? decodeURIComponent(m[1].replace(/\+/g, " ")).trim() : "";
+        };
+        const refType = extractParam("type");
+        const cName = extractParam("c_name") || extractParam("company_name") || extractParam("companyName");
+        const name = extractParam("name") || extractParam("fullName") || extractParam("full_name");
+        const email = extractParam("email");
+
+        if (ref) {
+          await AsyncStorage.multiSet([
+            ["referralCode", ref],
+            ["referralType", refType || ""],
+            ["parentCompanyName", cName || ""],
+          ]);
+        }
+
+        router.push({
+          pathname: "/(auth)/signup",
+          params: {
+            ...(ref ? { ref } : {}),
+            ...(refType ? { type: refType } : {}),
+            ...(cName ? { c_name: cName } : {}),
+            ...(name ? { name } : {}),
+            ...(email ? { email } : {}),
+          },
+        });
+      }
+    });
+
     return () => {
       alive = false;
+      urlSubscription.remove();
       if (notificationListener.current) notificationListener.current.remove();
       if (responseListener.current) responseListener.current.remove();
     };

@@ -142,9 +142,9 @@ export default function Step5Review({
 
         <View style={{ height: 10 }} />
 
-        {row("Full Name", step1.customerName)}
-        {row("Email", step1.customerEmail)}
-        {row("Phone", step1.customerPhone)}
+        {row("Full Name", (step1 as any).customerName || step1.name)}
+        {row("Email", (step1 as any).customerEmail || step1.email)}
+        {row("Phone", (step1 as any).customerPhone || step1.contact)}
 
         <View style={{ height: 10 }} />
 
@@ -165,7 +165,7 @@ export default function Step5Review({
           "Credit Liability",
           step4.existingLiability ? `₹${step4.existingLiability}` : "NA",
         )}
-        {row("Certificates", countText(step4.certificates.length))}
+        {row("Certificates", countText(step4.certificates?.length || 0))}
       </View>
     </View>
   );

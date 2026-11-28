@@ -26,7 +26,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import HorizontalStepper, { StepConfig } from "./Verticalstepper";
 import { useAppConfig } from "@/contexts/ConfigContext";
 import { Feather } from "@expo/vector-icons";
-import Step0LoanDetails, { Step0Values } from "./steps/Step_0_LoanDetails";
+import Step0LoanDetails, { ExistingLoan, Step0Values } from "./steps/Step_0_LoanDetails";
 import Step1BasicDetails, { Step1Values } from "./steps/Step_1_BasicDetails";
 import Step2Statement, {
     PickedFile,
@@ -45,6 +45,9 @@ type Props = {
   editMode?: boolean;
   initialCustomerId?: string | null;
   initialApplicationId?: string | number | null;
+  guestCompanyId?: string | number;
+  partnerName?: string;
+  showHeader?: boolean;
 };
 
 type CompanyOption = {
@@ -208,6 +211,8 @@ export default function MultiStepApplicationForm({
   editMode = false,
   initialCustomerId = null,
   initialApplicationId = null,
+  guestCompanyId,
+  partnerName,
 }: Props) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -407,6 +412,7 @@ export default function MultiStepApplicationForm({
     current_address: "",
     city: "",
     state: "",
+    pincode: "",
     employment_type: "",
     dob: undefined,
     consent_tc: true,
@@ -511,9 +517,9 @@ export default function MultiStepApplicationForm({
                 amount: latestApp.amount ? String(latestApp.amount) : ""
               }));
 
-              let mappedExistingLoans = [
+              let mappedExistingLoans: ExistingLoan[] = [
                 {
-                  hasRunningLoans: "no" as const,
+                  hasRunningLoans: "no",
                   whichLoan: "",
                   loanAmount: "",
                   runningEmi: "",
@@ -734,6 +740,11 @@ export default function MultiStepApplicationForm({
         decodedRole !== "aggregator_member";
       setIsOmsStaff(oms);
 
+      if (guestCompanyId) {
+        setSelectedCompanyId(String(guestCompanyId));
+        return;
+      }
+
       if (oms) {
         setSelectedCompanyId("101");
         await loadCompanies();
@@ -825,8 +836,8 @@ export default function MultiStepApplicationForm({
   const step3HasAnyDoc = step3Files.length > 0;
   const step3HasPendingDocs = step3Files.some(isLocalPendingFile);
 
-  const step4HasAnyDoc = step4.certificates.length > 0;
-  const step4HasPendingDocs = step4.certificates.some(isLocalPendingFile);
+  const step4HasAnyDoc = (step4.certificates || []).length > 0;
+  const step4HasPendingDocs = (step4.certificates || []).some(isLocalPendingFile);
 
   const currentStepHasDocs =
     (step === 2 && step2HasAtLeastOneDoc) ||
@@ -1260,7 +1271,7 @@ export default function MultiStepApplicationForm({
       }
 
       if (step === 4) {
-        const pendingFiles = step4.certificates.filter(isLocalPendingFile);
+        const pendingFiles = (step4.certificates || []).filter(isLocalPendingFile);
         for (const file of pendingFiles) {
           await uploadDocumentFile(
             file,
@@ -1272,7 +1283,7 @@ export default function MultiStepApplicationForm({
 
         setStep4((prev) => ({
           ...prev,
-          certificates: prev.certificates.map((file) => isLocalPendingFile(file) ? { ...file, uploaded: true } : file),
+          certificates: (prev.certificates || []).map((file: any) => isLocalPendingFile(file) ? { ...file, uploaded: true } : file),
         }));
       }
 
@@ -1446,7 +1457,9 @@ export default function MultiStepApplicationForm({
       const appliedByUserId = isOmsStaff
         ? extractUserIdFromClaims(decoded)
         : undefined;
-      const useCompanyId = isOmsStaff
+      const useCompanyId = guestCompanyId
+        ? guestCompanyId
+        : isOmsStaff
         ? (selectedCompany?.companyId ?? selectedCompanyId)
         : (selectedCompany?.companyId ?? storedCompanyId);
       const useCompanyIdString = useCompanyId ? String(useCompanyId) : "";
@@ -1684,13 +1697,13 @@ export default function MultiStepApplicationForm({
 
         // Upload any pending step4 certificates
         const pendingStep4 = (step4.certificates || []).filter(
-          (f) => f.uri && !f.uri.startsWith("http") && !f.uploaded
+          (f: any) => f.uri && !f.uri.startsWith("http") && !f.uploaded
         );
         for (const file of pendingStep4) {
           await uploadDocumentFile(file, "certificate", activeCustomerId, requestConfig);
         }
         if (pendingStep4.length > 0) {
-          setStep4((prev) => ({ ...prev, certificates: prev.certificates.map((f) => ({ ...f, uploaded: true })) }));
+          setStep4((prev) => ({ ...prev, certificates: (prev.certificates || []).map((f: any) => ({ ...f, uploaded: true })) }));
         }
 
         // Update customer info (salary, emi, liability)
@@ -1889,6 +1902,29 @@ export default function MultiStepApplicationForm({
           if (index <= maxStepAllowed) setStep(index);
         }}
       />
+
+      {partnerName && (
+        <View
+          style={{
+            marginHorizontal: 16,
+            marginTop: 8,
+            paddingVertical: 8,
+            paddingHorizontal: 12,
+            borderRadius: 10,
+            backgroundColor: "#6366F115",
+            borderWidth: 1,
+            borderColor: "#6366F130",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <Feather name="briefcase" size={15} color="#6366F1" />
+          <Text style={{ color: "#6366F1", fontSize: 13, fontWeight: "700" }}>
+            Channel Partner: {partnerName} {guestCompanyId ? `(#${guestCompanyId})` : ""}
+          </Text>
+        </View>
+      )}
 
       {(submitStatus.applicationCreated ||
         submitStatus.docUploadFailed ||

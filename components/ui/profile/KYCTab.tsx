@@ -5,12 +5,8 @@ import { Text, TextInput, useTheme } from "react-native-paper";
 import FileUploadField from "./FileUploadField";
 
 const DOCUMENT_LABELS: Record<string, string> = {
-  gstCertificate: "Gst Certificate",
-  incorporationCertificate: "Incorporation Certificate",
-  bankStatement: "Bank Statement",
-  cancelledCheque: "Cancelled Cheque",
+  gstCertificate: "GST Certificate",
   addressProof: "Address Proof",
-  // authorizedSignatory: "Authorized Signatory",
 };
 
 type Props = {
@@ -250,29 +246,33 @@ export default function KYCTab({ uiState }: Props) {
             marginBottom: 60,
           }}
         >
-          <Text style={{ fontWeight: "700", marginBottom: 12 }}>
-            Additional Documents
-          </Text>
+          {(() => {
+            const hasRegisteredBusiness = watch("hasRegisteredBusiness");
+            const isFreelance = hasRegisteredBusiness === false;
+            const docKeys = isFreelance
+              ? ["addressProof"]
+              : ["gstCertificate", "addressProof"];
 
-          {[
-            "gstCertificate",
-            "incorporationCertificate",
-            "bankStatement",
-            "cancelledCheque",
-            "addressProof",
-            // "authorizedSignatory",
-          ].map((key) => (
-            <View key={key} style={{ marginBottom: 16 }}>
-              <FileUploadField
-                label={DOCUMENT_LABELS[key] || key}
-                file={documents?.[key]}
-                onPick={(f) => isEditMode && setDoc(key, f)}
-                onRemove={() => isEditMode && setDoc(key, null)}
-                error={errors.documents?.[key]?.uri?.message as any}
-                disabled={!isEditMode}
-              />
-            </View>
-          ))}
+            return (
+              <>
+                <Text style={{ fontWeight: "700", marginBottom: 12 }}>
+                  {isFreelance ? "Address Verification" : "Business & Address Documents"}
+                </Text>
+                {docKeys.map((key) => (
+                  <View key={key} style={{ marginBottom: 16 }}>
+                    <FileUploadField
+                      label={DOCUMENT_LABELS[key] || key}
+                      file={documents?.[key]}
+                      onPick={(f) => isEditMode && setDoc(key, f)}
+                      onRemove={() => isEditMode && setDoc(key, null)}
+                      error={(errors.documents as any)?.[key]?.uri?.message as any}
+                      disabled={!isEditMode}
+                    />
+                  </View>
+                ))}
+              </>
+            );
+          })()}
         </View>
       </View>
     </ScrollView>

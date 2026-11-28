@@ -26,10 +26,14 @@ import { COLORS } from "@/styles/theme/tokens";
 
 const BRAND = COLORS.primary;
 
+const isOmsOrEmployeeCode = (code: string) =>
+  /^(OMS-|F2-|F3-|INT-|F0\d+)/i.test(code.trim());
+
 export default function SignUp() {
   const router = useRouter();
   const params = useLocalSearchParams<{
     ref?: string | string[];
+    type?: string | string[];
     c_name?: string | string[];
     email?: string | string[];
     name?: string | string[];
@@ -64,7 +68,11 @@ export default function SignUp() {
     Array.isArray(value) ? value[0] || "" : value || "";
 
   const emailParam = readParam(params.email);
-  const nameParam = readParam(params.name);
+  const nameParam = (
+    readParam(params.name) ||
+    readParam((params as any).fullName) ||
+    readParam((params as any).full_name)
+  ).trim();
   const isGoogleSignup = Boolean(emailParam);
 
   const generatePassword = (name: string) => {
@@ -82,12 +90,14 @@ export default function SignUp() {
     fullName: nameParam,
     email: emailParam,
     companyName: "",
+    hasRegisteredBusiness: true,
     userType: "aggregator",
     password: initialPassword,
     confirmPassword: initialPassword,
     contact: "",
     agreeToTerms: true,
     referralCode: "",
+    referralType: "",
     parentCompanyName: "",
   });
 
@@ -96,55 +106,104 @@ export default function SignUp() {
   const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
 
   const referralCodeFromParams = readParam(params.ref).trim();
-  const parentCompanyNameFromParams = readParam(params.c_name).trim();
+  const referralTypeFromParams = readParam(params.type).trim().toLowerCase();
+  const parentCompanyNameFromParams = (
+    readParam(params.c_name) ||
+    readParam((params as any).company_name) ||
+    readParam((params as any).companyName)
+  ).trim();
 
   useEffect(() => {
     if (referralCodeFromParams) {
+      const isOms = isOmsOrEmployeeCode(referralCodeFromParams);
+      const isMember = !isOms && (
+        referralTypeFromParams === "member" || 
+        (Boolean(parentCompanyNameFromParams) && referralTypeFromParams !== "partner")
+      );
       setFormData((prev) => ({
         ...prev,
+        fullName: prev.fullName || nameParam,
         referralCode: referralCodeFromParams,
+        referralType: referralTypeFromParams,
         parentCompanyName: parentCompanyNameFromParams,
-        companyName: parentCompanyNameFromParams || prev.companyName,
-        role: "AGGREGATOR_MEMBER",
+        companyName: isMember ? (parentCompanyNameFromParams || prev.companyName) : prev.companyName,
+        role: isMember ? "AGGREGATOR_MEMBER" : "AGGREGATOR_ADMIN",
       }));
     } else {
-      // Fallback: check if we stored a referral code from a deferred deep link via Branch
-      AsyncStorage.getItem("referralCode").then((storedRef) => {
+      // Fallback: check stored referral code from deferred deep link / clipboard / initial url
+      Promise.all([
+        AsyncStorage.getItem("referralCode"),
+        AsyncStorage.getItem("referralType"),
+        AsyncStorage.getItem("parentCompanyName"),
+      ]).then(([storedRef, storedType, storedCName]) => {
         if (storedRef) {
+          const isOms = isOmsOrEmployeeCode(storedRef);
+          const isMember = !isOms && (
+            storedType?.toLowerCase() === "member" || 
+            (Boolean(storedCName) && storedType?.toLowerCase() !== "partner")
+          );
           setFormData((prev) => ({
             ...prev,
             referralCode: storedRef,
-            role: "AGGREGATOR_MEMBER",
+            referralType: storedType || "",
+            parentCompanyName: storedCName || "",
+            companyName: isMember ? (storedCName || prev.companyName) : prev.companyName,
+            role: isMember ? "AGGREGATOR_MEMBER" : "AGGREGATOR_ADMIN",
           }));
         }
       }).catch(() => {});
     }
-  }, [referralCodeFromParams, parentCompanyNameFromParams]);
+  }, [referralCodeFromParams, referralTypeFromParams, parentCompanyNameFromParams, nameParam]);
 
-  const isReferralSignup = Boolean(formData.referralCode);
-  const isOmsReferral = formData.referralCode?.startsWith('OMS-') ?? false;
-  const isAggregatorReferral = isReferralSignup && !isOmsReferral;
+  const activeRef = (formData.referralCode || referralCodeFromParams).trim();
+  const activeType = (formData.referralType || referralTypeFromParams).trim().toLowerCase();
+  const activeParentCompany = (formData.parentCompanyName || parentCompanyNameFromParams).trim();
+
+  const isReferralSignup = Boolean(activeRef);
+  const isOmsReferral = isOmsOrEmployeeCode(activeRef);
+  const isMemberInvite = !isOmsReferral && (
+    activeType === "member" || 
+    (Boolean(activeParentCompany) && activeType !== "partner")
+  );
+  const isPartnerReferral = Boolean(activeRef) && !isMemberInvite;
 
   useEffect(() => {
     setFormData((prev) => ({
       ...prev,
-      // OMS referral → AGGREGATOR_ADMIN (own company), AG- referral → AGGREGATOR_MEMBER (join existing)
-      role: isOmsReferral ? "AGGREGATOR_ADMIN" : isAggregatorReferral ? "AGGREGATOR_MEMBER" : "AGGREGATOR_ADMIN",
+      role: isMemberInvite ? "AGGREGATOR_MEMBER" : "AGGREGATOR_ADMIN",
     }));
-  }, [isReferralSignup, isOmsReferral, isAggregatorReferral]);
+  }, [isMemberInvite]);
 
   const handleChange = <K extends keyof SignUpSchemaType>(
     key: K,
     value: SignUpSchemaType[K],
   ) => {
-    setFormData((prev) => ({ ...prev, [key]: value }));
+    setFormData((prev) => {
+      const next = { ...prev, [key]: value };
+      if (key === "fullName" && next.hasRegisteredBusiness === false) {
+        next.companyName = typeof value === "string" ? value : "";
+      }
+      if (key === "hasRegisteredBusiness") {
+        if (value === false) {
+          next.companyName = prev.fullName || "";
+        } else if (value === true && prev.companyName === prev.fullName) {
+          next.companyName = "";
+        }
+      }
+      return next;
+    });
     setErrors((prev) => ({ ...prev, [key as string]: "" }));
   };
 
   const handleSubmit = async () => {
-    // For Apple/Google signup, auto-fill company name to bypass requirement
+    // For Member Invite, Freelancer, or Apple/Google signup, auto-fill company name to bypass requirement
     const dataToValidate = { ...formData };
-    if (isGoogleSignup && !dataToValidate.referralCode && (!dataToValidate.companyName || dataToValidate.companyName.trim() === "")) {
+    if (isMemberInvite) {
+      dataToValidate.role = "AGGREGATOR_MEMBER";
+      dataToValidate.companyName = dataToValidate.parentCompanyName || "Partner Company";
+    } else if (dataToValidate.hasRegisteredBusiness === false) {
+      dataToValidate.companyName = dataToValidate.fullName || "User";
+    } else if (isGoogleSignup && !dataToValidate.referralCode && (!dataToValidate.companyName || dataToValidate.companyName.trim() === "")) {
       dataToValidate.companyName = `${dataToValidate.fullName || "User"}'s Account`;
     }
 
@@ -168,18 +227,25 @@ export default function SignUp() {
 
     try {
       const { confirmPassword, ...apiData } = result.data;
+      const isFreelancer = formData.hasRegisteredBusiness === false;
+      const resolvedCompany = isMemberInvite
+        ? (activeParentCompany || `${apiData.fullName}'s Agency`)
+        : isFreelancer
+          ? apiData.fullName
+          : apiData.companyName;
 
       const payload = {
         username: apiData.fullName,
         email: apiData.email.toLowerCase(),
         password: apiData.password,
-        role: isOmsReferral ? "AGGREGATOR_ADMIN" : isAggregatorReferral ? "AGGREGATOR_MEMBER" : "AGGREGATOR_ADMIN",
-        companyName: formData.parentCompanyName || apiData.companyName,
+        role: isMemberInvite ? "AGGREGATOR_MEMBER" : "AGGREGATOR_ADMIN",
+        companyName: resolvedCompany,
+        hasRegisteredBusiness: isMemberInvite ? undefined : !isFreelancer,
         aggregatorType: "CHANNEL_PARTNER",
         isOmsEnabled: true,
         fixedCommissionPercent: 0.75,
         contact: apiData.contact,
-        referralCode: isReferralSignup ? formData.referralCode : undefined,
+        referralCode: activeRef ? activeRef.toUpperCase() : undefined,
         captchaToken,
       };
 
@@ -195,15 +261,15 @@ export default function SignUp() {
 
       const companyId = response.companyId;
 
-      if (!isReferralSignup && !companyId) {
+      if (!isMemberInvite && !companyId) {
         throw new Error("Aggregator profile not created");
       }
 
       // Create Company (REST Api) - Non-blocking (Skip if registering as member)
-      if (!isReferralSignup) {
+      if (!isMemberInvite) {
         try {
           const companyRes = await restApi.post("/companies", {
-            name: apiData.companyName || `${apiData.fullName}'s Agency`,
+            name: resolvedCompany || `${apiData.fullName}'s Agency`,
             email: apiData.email,
             contactNumber: apiData.contact,
             companyId,
@@ -219,8 +285,8 @@ export default function SignUp() {
         }
       }
 
-      if (isReferralSignup) {
-        showSuccess("Agent created successfully!");
+      if (isMemberInvite) {
+        showSuccess("Team member registered successfully!");
         setTimeout(() => {
           router.replace("/signin");
         }, 1200);
@@ -422,56 +488,167 @@ export default function SignUp() {
             </Text>
           </View>
 
-          {isOmsReferral && (
+          {/* ── Context Banners (Identical to Web) ── */}
+          {isMemberInvite && (
             <View
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                backgroundColor: isDark ? "#1A2A40" : "#EEF6FF",
-                borderRadius: 14,
+                backgroundColor: isDark ? "rgba(99,102,241,0.15)" : "#EEF2FF",
+                borderRadius: 16,
                 padding: 14,
                 marginBottom: 20,
-                gap: 10,
+                gap: 12,
                 borderWidth: 1,
-                borderColor: isDark ? "#2D4A6A" : "#93C5FD",
+                borderColor: isDark ? "rgba(99,102,241,0.3)" : "#C7D2FE",
               }}
             >
-              <Ionicons name="business-outline" size={18} color="#3B82F6" />
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 12,
+                  backgroundColor: isDark ? "rgba(99,102,241,0.25)" : "#E0E7FF",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="people" size={20} color="#6366F1" />
+              </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ color: "#3B82F6", fontSize: 13, fontWeight: "700" }}>
-                  OMS Partner Onboarding
+                <Text
+                  style={{
+                    color: "#6366F1",
+                    fontSize: 11,
+                    fontWeight: "800",
+                    letterSpacing: 0.8,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  Team Member Invitation
                 </Text>
-                <Text style={{ color: labelText, fontSize: 12, marginTop: 2 }}>
-                  You're registering as a Channel Partner via OMS staff referral
+                <Text
+                  style={{
+                    color: isDark ? "#E2E8F0" : "#1E293B",
+                    fontSize: 13,
+                    marginTop: 3,
+                    lineHeight: 18,
+                  }}
+                >
+                  You are joining{" "}
+                  <Text style={{ fontWeight: "700", color: "#6366F1" }}>
+                    {activeParentCompany || "Aggregator Agency"}
+                  </Text>{" "}
+                  as an internal team member.
                 </Text>
               </View>
             </View>
           )}
 
-          {isAggregatorReferral && (
+          {isOmsReferral && (
             <View
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                backgroundColor: isDark ? "#1A2340" : "#EEF2FF",
-                borderRadius: 14,
+                backgroundColor: isDark ? "rgba(168,85,247,0.15)" : "#FAF5FF",
+                borderRadius: 16,
                 padding: 14,
                 marginBottom: 20,
-                gap: 10,
+                gap: 12,
                 borderWidth: 1,
-                borderColor: isDark ? "#2D3748" : "#C7D2FE",
+                borderColor: isDark ? "rgba(168,85,247,0.3)" : "#E9D5FF",
               }}
             >
-              <Ionicons name="gift-outline" size={18} color={BRAND} />
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 12,
+                  backgroundColor: isDark ? "rgba(168,85,247,0.25)" : "#F3E8FF",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="business" size={20} color="#A855F7" />
+              </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ color: BRAND, fontSize: 13, fontWeight: "700" }}>
-                  Referral Signup
+                <Text
+                  style={{
+                    color: "#A855F7",
+                    fontSize: 11,
+                    fontWeight: "800",
+                    letterSpacing: 0.8,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  OMS Staff Referral ({activeRef})
                 </Text>
-                {formData.parentCompanyName ? (
-                  <Text style={{ color: labelText, fontSize: 12, marginTop: 2 }}>
-                    Referred by: {formData.parentCompanyName}
+                <Text
+                  style={{
+                    color: isDark ? "#E2E8F0" : "#1E293B",
+                    fontSize: 13,
+                    marginTop: 3,
+                    lineHeight: 18,
+                  }}
+                >
+                  Enter your firm name below to register as an independent Channel Partner.
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {isPartnerReferral && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: isDark ? "rgba(59,130,246,0.15)" : "#EFF6FF",
+                borderRadius: 16,
+                padding: 14,
+                marginBottom: 20,
+                gap: 12,
+                borderWidth: 1,
+                borderColor: isDark ? "rgba(59,130,246,0.3)" : "#BFDBFE",
+              }}
+            >
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 12,
+                  backgroundColor: isDark ? "rgba(59,130,246,0.25)" : "#DBEAFE",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="business" size={20} color="#3B82F6" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={{
+                    color: "#3B82F6",
+                    fontSize: 11,
+                    fontWeight: "800",
+                    letterSpacing: 0.8,
+                    textTransform: "uppercase",
+                  }}
+                >
+                  Partner Referral ({activeRef})
+                </Text>
+                <Text
+                  style={{
+                    color: isDark ? "#E2E8F0" : "#1E293B",
+                    fontSize: 13,
+                    marginTop: 3,
+                    lineHeight: 18,
+                  }}
+                >
+                  Referred by partner code{" "}
+                  <Text style={{ fontWeight: "700", color: "#3B82F6" }}>
+                    {activeRef}
                   </Text>
-                ) : null}
+                  . Enter your company name to establish your agency portal.
+                </Text>
               </View>
             </View>
           )}
@@ -491,59 +668,188 @@ export default function SignUp() {
               borderColor: isDark ? "#2D3748" : "transparent",
             }}
           >
-            {/* ── Referral Code ── */}
-            <FieldLabel label="Referral Code (Optional)" labelText={labelText} />
-            <TextInput
-              placeholder="Enter referral code"
-              placeholderTextColor={placeholderText}
-              style={[
-                inputStyle,
-                isReferralSignup && { opacity: 0.6, backgroundColor: isDark ? "#222" : "#F5F5F5" }
-              ]}
-              value={formData.referralCode}
-              onChangeText={(v) => handleChange("referralCode", v)}
-              editable={!isReferralSignup}
-            />
+            {/* 1. Registered Company vs Freelancer Selector */}
+            {!isMemberInvite && !isGoogleSignup && (
+              <View style={{ marginBottom: 16 }}>
+                <FieldLabel label="Do you have a registered company?" labelText={labelText} />
+                <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => handleChange("hasRegisteredBusiness", true)}
+                    style={{
+                      flex: 1,
+                      padding: 12,
+                      borderRadius: 14,
+                      borderWidth: 1.5,
+                      borderColor: formData.hasRegisteredBusiness !== false ? BRAND : (isDark ? "#2D3748" : "#E2E8F0"),
+                      backgroundColor: formData.hasRegisteredBusiness !== false ? (isDark ? "rgba(99,102,241,0.15)" : "#EFF6FF") : "transparent",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: 9,
+                        borderWidth: 2,
+                        borderColor: formData.hasRegisteredBusiness !== false ? BRAND : placeholderText,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {formData.hasRegisteredBusiness !== false && (
+                        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: BRAND }} />
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontWeight: "700", fontSize: 13, color: formData.hasRegisteredBusiness !== false ? BRAND : inputText }}>
+                        Yes, Company
+                      </Text>
+                      <Text style={{ fontSize: 11, color: placeholderText, marginTop: 2 }}>
+                        Firm, Pvt Ltd, LLP
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
 
-            <View style={{ height: 16 }} />
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => handleChange("hasRegisteredBusiness", false)}
+                    style={{
+                      flex: 1,
+                      padding: 12,
+                      borderRadius: 14,
+                      borderWidth: 1.5,
+                      borderColor: formData.hasRegisteredBusiness === false ? BRAND : (isDark ? "#2D3748" : "#E2E8F0"),
+                      backgroundColor: formData.hasRegisteredBusiness === false ? (isDark ? "rgba(99,102,241,0.15)" : "#EFF6FF") : "transparent",
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: 9,
+                        borderWidth: 2,
+                        borderColor: formData.hasRegisteredBusiness === false ? BRAND : placeholderText,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {formData.hasRegisteredBusiness === false && (
+                        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: BRAND }} />
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontWeight: "700", fontSize: 13, color: formData.hasRegisteredBusiness === false ? BRAND : inputText }}>
+                        No, Freelancer
+                      </Text>
+                      <Text style={{ fontSize: 11, color: placeholderText, marginTop: 2 }}>
+                        Individual Partner
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
 
-            {/* ── Company Name ── */}
-            {isReferralSignup ? (
-              formData.parentCompanyName ? (
-                <>
-                  <FieldLabel label="Referred By Company" labelText={labelText} />
+            {/* 2. Company Name / Notice */}
+            {isMemberInvite ? (
+              activeParentCompany ? (
+                <View style={{ marginBottom: 16 }}>
+                  <FieldLabel label="Joining Company" labelText={labelText} />
                   <TextInput
                     editable={false}
-                    style={[inputStyle, { opacity: 0.7, color: BRAND, fontWeight: "700" }]}
-                    value={formData.parentCompanyName}
+                    style={[inputStyle, { opacity: 0.8, color: BRAND, fontWeight: "700" }]}
+                    value={activeParentCompany}
                   />
-                  <View style={{ height: 16 }} />
-                </>
+                </View>
               ) : null
             ) : !isGoogleSignup ? (
-              <>
-                <FieldLabel label="Company Name" labelText={labelText} />
-                <TextInput
-                  placeholder="Your Company Ltd."
-                  placeholderTextColor={placeholderText}
-                  style={inputStyle}
-                  value={formData.companyName}
-                  onChangeText={(v) => handleChange("companyName", v)}
-                />
-                {errors.companyName ? (
-                  <Text style={styles.errorText}>{errors.companyName}</Text>
-                ) : null}
-                <View style={{ height: 16 }} />
-              </>
+              formData.hasRegisteredBusiness !== false ? (
+                <View style={{ marginBottom: 16 }}>
+                  <FieldLabel label="Company / Firm Name" labelText={labelText} required />
+                  <TextInput
+                    placeholder="e.g. Acme Financial Services"
+                    placeholderTextColor={placeholderText}
+                    style={inputStyle}
+                    value={formData.companyName}
+                    onChangeText={(v) => handleChange("companyName", v)}
+                  />
+                  {errors.companyName ? (
+                    <Text style={styles.errorText}>{errors.companyName}</Text>
+                  ) : null}
+                </View>
+              ) : (
+                <View
+                  style={{
+                    marginBottom: 16,
+                    padding: 12,
+                    borderRadius: 12,
+                    backgroundColor: isDark ? "rgba(30,41,59,0.7)" : "#F1F5F9",
+                    borderWidth: 1,
+                    borderColor: isDark ? "rgba(51,65,85,0.6)" : "#E2E8F0",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 16 }}>ℹ️</Text>
+                  <Text style={{ flex: 1, fontSize: 12, color: labelText, lineHeight: 17 }}>
+                    Your account will be onboarded under your full name. Business verification documents (like GST & Incorporation certificate) will not be required.
+                  </Text>
+                </View>
+              )
             ) : null}
 
-            {/* ── Full Name + Phone (2 cols) ── */}
-            <View style={{ flexDirection: "row", gap: 12 }}>
+            {/* 3. Referral Code - Visible for independent channel partners */}
+            {!isMemberInvite && (
+              <View style={{ marginBottom: 16 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <Ionicons name="pricetag-outline" size={14} color={BRAND} />
+                    <Text style={{ fontSize: 12, fontWeight: "600", color: labelText, letterSpacing: 0.6, textTransform: "uppercase" }}>
+                      Referral Code <Text style={{ color: "#6366F1", fontWeight: "700" }}>*</Text>
+                    </Text>
+                  </View>
+                  {isReferralSignup && (
+                    <View style={{ backgroundColor: isDark ? "rgba(99,102,241,0.2)" : "#EEF2FF", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 12, borderWidth: 1, borderColor: isDark ? "rgba(99,102,241,0.4)" : "#C7D2FE" }}>
+                      <Text style={{ fontSize: 10, fontWeight: "700", color: BRAND }}>Applied from link</Text>
+                    </View>
+                  )}
+                </View>
+                <TextInput
+                  placeholder="e.g. AG-XXXXXX, OMS-XXXXXX or F2-369-XXX"
+                  placeholderTextColor={placeholderText}
+                  autoCapitalize="characters"
+                  style={[
+                    inputStyle,
+                    { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace" },
+                    isReferralSignup && { opacity: 0.85, backgroundColor: isDark ? "#1C2436" : "#F3F4F6" }
+                  ]}
+                  value={formData.referralCode}
+                  onChangeText={(v) => handleChange("referralCode", v.toUpperCase())}
+                  editable={!referralCodeFromParams}
+                />
+                {errors.referralCode ? (
+                  <Text style={styles.errorText}>{errors.referralCode}</Text>
+                ) : null}
+                <Text style={{ fontSize: 11, color: placeholderText, marginTop: 4 }}>
+                  Enter a referral code from a Channel Partner, OMS Staff, or Employee Code.
+                </Text>
+              </View>
+            )}
+
+            {/* 4. Full Name + Phone Number (2 cols) */}
+            <View style={{ flexDirection: "row", gap: 12, marginBottom: 16 }}>
               {!isGoogleSignup && (
                 <View style={{ flex: 1 }}>
-                  <FieldLabel label="Full Name" labelText={labelText} />
+                  <FieldLabel label="Full Name" labelText={labelText} required />
                   <TextInput
-                    placeholder="John Doe"
+                    placeholder="e.g. John Doe"
                     placeholderTextColor={placeholderText}
                     style={inputStyle}
                     value={formData.fullName}
@@ -555,7 +861,7 @@ export default function SignUp() {
                 </View>
               )}
               <View style={{ flex: 1 }}>
-                <FieldLabel label="Phone (Optional)" labelText={labelText} />
+                <FieldLabel label="Phone Number" labelText={labelText} />
                 <TextInput
                   placeholder="9876543210"
                   placeholderTextColor={placeholderText}
@@ -570,14 +876,12 @@ export default function SignUp() {
               </View>
             </View>
 
-            <View style={{ height: 16 }} />
-
-            {/* ── Email ── */}
+            {/* 5. Email Address */}
             {!isGoogleSignup && (
-              <>
-                <FieldLabel label="Email Address" labelText={labelText} />
+              <View style={{ marginBottom: 16 }}>
+                <FieldLabel label="Email Address" labelText={labelText} required />
                 <TextInput
-                  placeholder="john@company.com"
+                  placeholder="abc@company.com"
                   placeholderTextColor={placeholderText}
                   keyboardType="email-address"
                   style={inputStyle}
@@ -588,96 +892,95 @@ export default function SignUp() {
                 {errors.email ? (
                   <Text style={styles.errorText}>{errors.email}</Text>
                 ) : null}
-
-                <View style={{ height: 16 }} />
-              </>
+              </View>
             )}
 
-            {/* ── Password ── */}
+            {/* 6. Password & Confirm Password */}
             {!isGoogleSignup && (
               <>
-                <FieldLabel label="Password" labelText={labelText} />
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    backgroundColor: inputBg,
-                    borderColor: inputBorder,
-                    borderWidth: 1.5,
-                    borderRadius: 14,
-                  }}
-                >
-                  <TextInput
-                    placeholder="Create password"
-                    placeholderTextColor={placeholderText}
-                    secureTextEntry={!showPassword}
+                <View style={{ marginBottom: 16 }}>
+                  <FieldLabel label="Set Password" labelText={labelText} required />
+                  <View
                     style={{
-                      flex: 1,
-                      paddingHorizontal: 16,
-                      paddingVertical: 14,
-                      fontSize: 15,
-                      color: inputText,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      backgroundColor: inputBg,
+                      borderColor: inputBorder,
+                      borderWidth: 1.5,
+                      borderRadius: 14,
                     }}
-                    value={formData.password}
-                    onChangeText={(v) => handleChange("password", v)}
-                  />
-                  <TouchableOpacity
-                    onPress={() => setShowPassword(!showPassword)}
-                    style={{ paddingHorizontal: 14, paddingVertical: 4 }}
                   >
-                    <Ionicons
-                      name={showPassword ? "eye-off-outline" : "eye-outline"}
-                      size={20}
-                      color={labelText}
+                    <TextInput
+                      placeholder="Create a strong password"
+                      placeholderTextColor={placeholderText}
+                      secureTextEntry={!showPassword}
+                      style={{
+                        flex: 1,
+                        paddingHorizontal: 16,
+                        paddingVertical: 14,
+                        fontSize: 15,
+                        color: inputText,
+                      }}
+                      value={formData.password}
+                      onChangeText={(v) => handleChange("password", v)}
                     />
-                  </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setShowPassword(!showPassword)}
+                      style={{ paddingHorizontal: 14, paddingVertical: 4 }}
+                    >
+                      <Ionicons
+                        name={showPassword ? "eye-off-outline" : "eye-outline"}
+                        size={20}
+                        color={labelText}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                  {errors.password ? (
+                    <Text style={styles.errorText}>{errors.password}</Text>
+                  ) : null}
                 </View>
-                {errors.password ? (
-                  <Text style={styles.errorText}>{errors.password}</Text>
-                ) : null}
 
-                <View style={{ height: 16 }} />
-
-                {/* ── Confirm Password ── */}
-                <FieldLabel label="Confirm Password" labelText={labelText} />
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    backgroundColor: inputBg,
-                    borderColor: inputBorder,
-                    borderWidth: 1.5,
-                    borderRadius: 14,
-                  }}
-                >
-                  <TextInput
-                    placeholder="Confirm password"
-                    placeholderTextColor={placeholderText}
-                    secureTextEntry={!showConfirmPassword}
+                <View style={{ marginBottom: 16 }}>
+                  <FieldLabel label="Confirm Password" labelText={labelText} required />
+                  <View
                     style={{
-                      flex: 1,
-                      paddingHorizontal: 16,
-                      paddingVertical: 14,
-                      fontSize: 15,
-                      color: inputText,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      backgroundColor: inputBg,
+                      borderColor: inputBorder,
+                      borderWidth: 1.5,
+                      borderRadius: 14,
                     }}
-                    value={formData.confirmPassword}
-                    onChangeText={(v) => handleChange("confirmPassword", v)}
-                  />
-                  <TouchableOpacity
-                    onPress={() => setShowConfirmPassword(!showConfirmPassword)}
-                    style={{ paddingHorizontal: 14, paddingVertical: 4 }}
                   >
-                    <Ionicons
-                      name={showConfirmPassword ? "eye-off-outline" : "eye-outline"}
-                      size={20}
-                      color={labelText}
+                    <TextInput
+                      placeholder="Re-enter your password"
+                      placeholderTextColor={placeholderText}
+                      secureTextEntry={!showConfirmPassword}
+                      style={{
+                        flex: 1,
+                        paddingHorizontal: 16,
+                        paddingVertical: 14,
+                        fontSize: 15,
+                        color: inputText,
+                      }}
+                      value={formData.confirmPassword}
+                      onChangeText={(v) => handleChange("confirmPassword", v)}
                     />
-                  </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                      style={{ paddingHorizontal: 14, paddingVertical: 4 }}
+                    >
+                      <Ionicons
+                        name={showConfirmPassword ? "eye-off-outline" : "eye-outline"}
+                        size={20}
+                        color={labelText}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                  {errors.confirmPassword ? (
+                    <Text style={styles.errorText}>{errors.confirmPassword}</Text>
+                  ) : null}
                 </View>
-                {errors.confirmPassword ? (
-                  <Text style={styles.errorText}>{errors.confirmPassword}</Text>
-                ) : null}
               </>
             )}
 
@@ -801,7 +1104,7 @@ export default function SignUp() {
   );
 }
 
-function FieldLabel({ label, labelText }: { label: string; labelText: string }) {
+function FieldLabel({ label, labelText, required }: { label: string; labelText: string; required?: boolean }) {
   return (
     <Text
       style={{
@@ -813,7 +1116,7 @@ function FieldLabel({ label, labelText }: { label: string; labelText: string }) 
         marginBottom: 8,
       }}
     >
-      {label}
+      {label} {required ? <Text style={{ color: "#6366F1", fontWeight: "700" }}>*</Text> : null}
     </Text>
   );
 }

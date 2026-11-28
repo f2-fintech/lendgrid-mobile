@@ -123,6 +123,7 @@ export const aggregatorApi = {
           _id
           userId
           companyName
+          hasRegisteredBusiness
           referralCode
           businessType
           registeredAddress
@@ -201,6 +202,7 @@ export const aggregatorApi = {
           _id
           userId
           companyName
+          hasRegisteredBusiness
           referralCode
           businessType
           registeredAddress

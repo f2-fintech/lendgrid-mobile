@@ -43,6 +43,7 @@ import {
   clearLocalNotifications,
   unregisterPushTokenForCurrentUser,
 } from "@/lib/utils/pushSession";
+import { getReferralCodeApi } from "@/apis/modules/auth.api";
 
 // shared header
 import {
@@ -699,28 +700,54 @@ export default function Layout() {
   const userDisplayName = formatDisplayName(storedProfile.name);
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
-  const getBaseUrl = () => {
-    if (__DEV__) return "http://localhost:3000";
-    return "https://lendgrid.in";
-  };
-
   const handleShare = async () => {
     try {
-      const companyIdStr = await AsyncStorage.getItem("companyId");
-      if (!companyIdStr) {
-        Alert.alert("Error", "Could not identify company. Log in again.");
+      const webBase =
+        process.env.EXPO_PUBLIC_WEB_BASE_URL?.replace(/\/$/, "") ||
+        "https://lendgrid.in";
+
+      let inviteCode = "";
+      let compName = storedProfile.companyName || "";
+
+      try {
+        const referralData = await getReferralCodeApi();
+        if (referralData?.referralCode) {
+          inviteCode = referralData.referralCode.trim();
+          if (referralData.companyName) {
+            compName = referralData.companyName.trim();
+          }
+          await AsyncStorage.setItem("userReferralCode", inviteCode);
+          await AsyncStorage.setItem("userReferralCompanyName", compName);
+        }
+      } catch (e) {
+        console.warn("Could not fetch referral code directly", e);
+      }
+
+      if (!inviteCode) {
+        inviteCode = (await AsyncStorage.getItem("userReferralCode")) || "";
+        compName =
+          (await AsyncStorage.getItem("userReferralCompanyName")) || compName;
+      }
+
+      if (!inviteCode) {
+        Alert.alert(
+          "Notice",
+          "Referral code could not be loaded. Please check your network or visit 'Invite and Add Your Agent' section.",
+        );
         return;
       }
-      const shareUrl = `${getBaseUrl()}/apply?company_id=${Number(companyIdStr)}&source=mobile`;
+
+      const partnerSignupLink = `${webBase}/signup?ref=${encodeURIComponent(inviteCode)}&type=partner&c_name=${encodeURIComponent(compName)}&source=mobile`;
+      const partnerMessage = `Hey! Join LendGrid as a Channel Partner and grow your loan business with top banks and NBFCs.\n\nRegister using my referral link:\n${partnerSignupLink}\n\nReferral Code: ${inviteCode}`;
 
       await Share.share({
-        message: `Apply for a loan with me!\n\n${shareUrl}`,
-        url: shareUrl,
-        title: "Loan Application Link",
+        message: partnerMessage,
+        url: partnerSignupLink,
+        title: "Channel Partner Referral Link",
       });
     } catch (err: any) {
-      if (err.message !== "User cancelled the share") {
-        Alert.alert("Error", "Failed to share the link.");
+      if (err?.message !== "User cancelled the share") {
+        Alert.alert("Error", "Failed to share referral link.");
       }
     }
   };
@@ -752,7 +779,7 @@ export default function Layout() {
 
   // --- HEADER COMPONENTS ---
   const LogoHeaderLeft = () => (
-    <View style={{ marginLeft: 4 }}>
+    <View style={{ marginLeft: 6 }}>
       <Image
         source={
           theme.dark
@@ -760,8 +787,8 @@ export default function Layout() {
             : require('@/assets/images/logo_blue_croped.png')
         }
         style={{
-          width: 140,
-          height: 44,
+          width: 130,
+          height: 40,
           resizeMode: "contain",
         }}
       />
@@ -769,21 +796,25 @@ export default function Layout() {
   );
 
   const DashboardHeaderRight = () => (
-    <View style={{ flexDirection: "row", alignItems: "center", marginRight: 4 }}>
-      <TouchableOpacity onPress={handleShare} activeOpacity={0.8} style={{ marginRight: 12 }}>
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <TouchableOpacity
+        onPress={handleShare}
+        activeOpacity={0.75}
+        style={{ marginRight: 12 }}
+      >
         <View
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            backgroundColor: theme.dark ? "rgba(99, 102, 241, 0.15)" : "rgba(99, 102, 241, 0.1)",
-            paddingHorizontal: 16,
+            width: 40,
             height: 40,
             borderRadius: 20,
-            gap: 6,
+            backgroundColor: theme.dark
+              ? "rgba(99, 102, 241, 0.2)"
+              : "rgba(99, 102, 241, 0.12)",
+            justifyContent: "center",
+            alignItems: "center",
           }}
         >
-          <Feather name="share-2" size={16} color={theme.colors.primary} />
-          {/* <Text style={{ color: theme.colors.primary, fontWeight: "600", fontSize: 13 }}>Share</Text> */}
+          <Feather name="share-2" size={18} color={theme.colors.primary} />
         </View>
       </TouchableOpacity>
       <ThemeToggleBtn />
@@ -1073,6 +1104,7 @@ export default function Layout() {
             name="dashboard"
             options={{
               title: "Dashboard",
+              headerTitle: "",
               href: isSales || isOmsViewer ? null : "/dashboard",
               _isHidden: isSales || isOmsViewer,
               headerRight: () => <DashboardHeaderRight />,

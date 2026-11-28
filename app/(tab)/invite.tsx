@@ -123,7 +123,7 @@ export default function InviteScreen() {
   const canShareInvite = Boolean(inviteCode) && !isLoading && !isError;
 
   const appSignupLink = canShareInvite
-    ? `${WEB_BASE_URL}/signup?ref=${encodeURIComponent(inviteCode)}&c_name=${encodeURIComponent(data?.companyName || "")}&source=mobile`
+    ? `${WEB_BASE_URL}/signup?ref=${encodeURIComponent(inviteCode)}&type=partner&c_name=${encodeURIComponent(data?.companyName || "")}&source=mobile`
     : "";
   const onboardingLink = appSignupLink;
 

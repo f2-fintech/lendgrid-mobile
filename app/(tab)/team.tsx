@@ -12,7 +12,10 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  Share,
+  Linking,
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import {
   Text,
   useTheme,
@@ -21,6 +24,10 @@ import {
 } from "react-native-paper";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+
+const WEB_BASE_URL =
+  process.env.EXPO_PUBLIC_WEB_BASE_URL?.replace(/\/$/, "") ||
+  "https://lendgrid.in";
 
 import { useProfile, useRegisterUser } from "@/hooks/useAuth";
 import {
@@ -69,6 +76,7 @@ export default function TeamManagementScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
 
   // Errors state
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -90,6 +98,33 @@ export default function TeamManagementScreen() {
   const removeTeamMemberMutation = useRemoveTeamMember();
 
   const isSubmitting = registerUserMutation.isPending || addTeamMemberMutation.isPending;
+
+  const teamInviteCode = profileData?.referralCode || "";
+  const teamCompanyName = profileData?.companyName || (userProfile as any)?.companyName || "";
+  const teamInviteLink = teamInviteCode
+    ? `${WEB_BASE_URL}/signup?ref=${encodeURIComponent(teamInviteCode)}&type=member&c_name=${encodeURIComponent(teamCompanyName)}&source=mobile`
+    : "";
+
+  const handleCopyTeamInvite = async () => {
+    if (!teamInviteLink) return;
+    await Clipboard.setStringAsync(teamInviteLink);
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 2200);
+  };
+
+  const handleShareTeamInvite = async () => {
+    if (!teamInviteLink) return;
+    const message = `Join our team on LendGrid as an agent! Click the link below to get started:\n${teamInviteLink}\n\nReferral Code: ${teamInviteCode}`;
+    try {
+      await Share.share({
+        message,
+        url: teamInviteLink,
+        title: "Join Our Team on LendGrid",
+      });
+    } catch {
+      Linking.openURL(`whatsapp://send?text=${encodeURIComponent(message)}`).catch(() => {});
+    }
+  };
 
   // Colors & Design Tokens
   const teamPalette = useMemo(() => {
@@ -268,6 +303,79 @@ export default function TeamManagementScreen() {
             </Text>
           </Text>
         </View>
+
+        {/* TEAM INVITE LINK CARD */}
+        {Boolean(teamInviteCode) && (
+          <View style={[styles.inviteCard, { borderColor: isDark ? "rgba(99,102,241,0.3)" : "rgba(99,102,241,0.2)" }]}>
+            <LinearGradient
+              colors={isDark ? ["rgba(30,27,75,0.7)", "rgba(15,23,42,0.6)"] : ["#EEF2FF", "#F8FAFC"]}
+              style={StyleSheet.absoluteFillObject}
+            />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: isDark ? "rgba(99,102,241,0.25)" : "#E0E7FF", alignItems: "center", justifyContent: "center" }}>
+                  <Ionicons name="link" size={16} color="#6366F1" />
+                </View>
+                <Text style={{ fontWeight: "700", fontSize: 14, color: teamPalette.text }}>
+                  Invite Team Member
+                </Text>
+              </View>
+              <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: isDark ? "rgba(99,102,241,0.2)" : "#E0E7FF" }}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: "#6366F1" }}>
+                  Code: {teamInviteCode}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={{ fontSize: 12, color: teamPalette.mutedText, marginBottom: 12, lineHeight: 17 }}>
+              Share this invite link with your staff. They will onboard directly as your team member without creating a new company.
+            </Text>
+
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={handleCopyTeamInvite}
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "#FFFFFF",
+                  borderWidth: 1,
+                  borderColor: teamPalette.cardBorder,
+                  gap: 6,
+                }}
+              >
+                <Feather name={copiedInvite ? "check" : "copy"} size={14} color={copiedInvite ? "#22C55E" : teamPalette.text} />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: copiedInvite ? "#22C55E" : teamPalette.text }}>
+                  {copiedInvite ? "Link Copied!" : "Copy Link"}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={handleShareTeamInvite}
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  backgroundColor: "#6366F1",
+                  gap: 6,
+                }}
+              >
+                <Feather name="share-2" size={14} color="#FFFFFF" />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: "#FFFFFF" }}>
+                  Share Invite
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
 
         {/* METRICS DASHBOARD */}
         <View style={styles.metricsRow}>
@@ -1437,5 +1545,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "800",
     maxWidth: "70%",
+  },
+  inviteCard: {
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: "hidden",
+    marginBottom: 16,
   },
 });
