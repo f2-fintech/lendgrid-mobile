@@ -152,7 +152,6 @@ export type Step0Values = {
   | "partnership";
   professionalType?: "" | "Dr" | "CA" | "CS" | "CMA";
   propertyPurchaseType?: string;
-  referralCode?: string;
   leadType?: string;
 };
 

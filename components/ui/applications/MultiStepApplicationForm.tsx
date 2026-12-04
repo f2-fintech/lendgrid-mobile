@@ -395,7 +395,6 @@ export default function MultiStepApplicationForm({
       },
     ],
     propertyPurchaseType: "",
-    referralCode: "",
     leadType: "",
   });
 
@@ -1791,7 +1790,6 @@ export default function MultiStepApplicationForm({
             : { source: "lendgrid", is_picked: 0 }),
           ...(selectedCompany?.id ? { aggregator_id: selectedCompany.id } : {}),
           ...(aggregatorMemberId ? { aggregator_member_id: aggregatorMemberId } : {}),
-          ...(step0.referralCode?.trim() ? { referral_code: step0.referralCode.trim() } : {}),
         };
 
         console.log("[MultiStepApplicationForm] create-application payload", {
