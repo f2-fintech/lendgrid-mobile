@@ -325,6 +325,10 @@ export default function OmsPartnerDetailScreen() {
           loanType: cloneLoanType,
           loan_category: cloneLoanCategory,
           loanCategory: cloneLoanCategory,
+          lead_type: cloneTarget.leadType || cloneTarget.lead_type || null,
+          leadType: cloneTarget.leadType || cloneTarget.lead_type || null,
+          case_type: cloneTarget.caseType || cloneTarget.case_type || "fresh",
+          caseType: cloneTarget.caseType || cloneTarget.case_type || "fresh",
           company_id: Number(params.companyId),
           companyId: Number(params.companyId),
         };
@@ -361,12 +365,13 @@ export default function OmsPartnerDetailScreen() {
           loanType: cloneLoanType,
           loan_category: cloneLoanCategory,
           loanCategory: cloneLoanCategory,
+          lead_type: cloneTarget.leadType || cloneTarget.lead_type || null,
+          leadType: cloneTarget.leadType || cloneTarget.lead_type || null,
           tenure: Number(cloneTenure) || 5,
-          case_type: "fresh",
+          case_type: cloneTarget.caseType || cloneTarget.case_type || "fresh",
           company_id: Number(params.companyId),
           companyId: Number(params.companyId),
           source: "lendgrid",
-          is_picked: 0,
         };
 
         let createdAppId: any = null;

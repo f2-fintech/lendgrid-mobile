@@ -219,7 +219,11 @@ export default function MultiStepApplicationForm({
   const { config } = useAppConfig();
 
   const [applicationNo, setApplicationNo] = useState<string | null>(null);
-  const [step, setStep] = useState(editMode ? 2 : 0);
+  const [editingApplicationId, setEditingApplicationId] = useState<string | null>(
+    initialApplicationId ? String(initialApplicationId) : null,
+  );
+  const [originalProvider, setOriginalProvider] = useState<string>("");
+  const [step, setStep] = useState(0);
   const [skipped, setSkipped] = useState<Record<number, boolean>>({});
   const formScrollRef = useRef<ScrollView>(null);
   const queryClient = useQueryClient();
@@ -538,12 +542,21 @@ export default function MultiStepApplicationForm({
                 }
               } catch (e) {}
 
+              setEditingApplicationId(
+                latestApp.id ? String(latestApp.id) : (initialApplicationId ? String(initialApplicationId) : null),
+              );
+              setOriginalProvider(providersList[0] || "");
+              if (latestApp.application_no) {
+                setApplicationNo(String(latestApp.application_no));
+              }
+
               setStep0(prev => ({
                 ...prev,
                 loanAmount: latestApp.amount ? String(latestApp.amount) : "",
                 loanType: latestApp.loan_type ? latestApp.loan_type.toLowerCase() : "",
                 loanCategory: latestApp.loan_category ? latestApp.loan_category.toLowerCase() : "",
-                tenure: latestApp.tenure || "",
+                leadType: latestApp.lead_type || data.info?.lead_type || "",
+                tenure: latestApp.tenure ? `${latestApp.tenure} Years` : "",
                 businessEntityType: data.info?.company_type || "",
                 professionalType: data.info?.occupation || "",
                 selectedProviders: providersList,
@@ -733,10 +746,15 @@ export default function MultiStepApplicationForm({
       const authSource = await AsyncStorage.getItem("authSource");
       const userType = await AsyncStorage.getItem("userType");
       const decodedRole = String(decoded?.role || "").toLowerCase();
+      const decodedSource = String(decoded?.source || "").toLowerCase();
       const oms =
-        authSource === "oms" &&
-        (userType === "sales" || decodedRole === "sales") &&
-        decodedRole !== "aggregator_member";
+        (authSource === "oms" ||
+          decodedSource === "oms" ||
+          decodedRole === "sales" ||
+          decodedRole === "lendgrid_sales" ||
+          userType === "sales") &&
+        decodedRole !== "aggregator_member" &&
+        decodedRole !== "aggregator_admin";
       setIsOmsStaff(oms);
 
       if (guestCompanyId) {
@@ -921,7 +939,12 @@ export default function MultiStepApplicationForm({
   // NAV ACTIONS
   // -----------------------------
   const next = () => {
-    if (canGoNext) setStep((s0) => Math.min(STEPS.length - 1, s0 + 1));
+    if (canGoNext) {
+      if (step === 1 && step1Valid && !customerId) {
+        void createCustomerEarly();
+      }
+      setStep((s0) => Math.min(STEPS.length - 1, s0 + 1));
+    }
   };
 
   const back = () => {
@@ -947,6 +970,72 @@ export default function MultiStepApplicationForm({
   const createCustomerPartners = async (partnersData: any[], config?: any) => {
     if (!partnersData.length) return;
     await coreApi.post("/create-customer-partners", partnersData, config);
+  };
+
+  const updateCustomer = async (
+    custId: string | number,
+    custData: Record<string, any>,
+    config?: Record<string, any>,
+  ) => {
+    const payload = { id: Number(custId), ...custData };
+    try {
+      await coreApi.patch(`/update-customer/${custId}`, payload, config);
+      return;
+    } catch {}
+    try {
+      await coreApi.patch("/update-customer", payload, config);
+      return;
+    } catch {}
+    try {
+      await coreApi.post("/update-customer", payload, config);
+    } catch (err: any) {
+      console.warn("[updateCustomer] Warning updating customer:", err?.response?.data || err?.message);
+    }
+  };
+
+  const upsertCustomerInfo = async (
+    custId: string | number,
+    infoData: Record<string, any>,
+    config?: Record<string, any>,
+  ) => {
+    let customerInfoExists = false;
+    try {
+      const infoRes = await coreApi.get(`/customer-info/${custId}`, config);
+      const resData = infoRes?.data;
+      if (resData?.status === "Success" || resData?.data || resData?.statusCode === 200) {
+        customerInfoExists = true;
+      }
+    } catch {
+      customerInfoExists = false;
+    }
+
+    const payload = { customer_id: custId, ...infoData };
+    if (customerInfoExists) {
+      await coreApi.patch("/customer-info-update", payload, config);
+    } else {
+      await coreApi.post("/create-customer-info", payload, config);
+    }
+  };
+
+  const updateApplicationApi = async (
+    appId: string | number,
+    appData: Record<string, any>,
+    config?: Record<string, any>,
+  ) => {
+    try {
+      const res = await coreApi.patch(`/update-application/${appId}`, appData, config);
+      return res?.data?.data?.applicationId || appId;
+    } catch (patchErr: any) {
+      if (patchErr?.response?.status === 409) {
+        throw patchErr;
+      }
+      const postRes = await coreApi.post(
+        "/update-application",
+        { ...appData, applicationId: Number(appId) },
+        config,
+      );
+      return postRes?.data?.data?.applicationId || appId;
+    }
   };
 
   const updateCustomerInfo = async (
@@ -1025,11 +1114,7 @@ export default function MultiStepApplicationForm({
     password,
   ]);
 
-  useEffect(() => {
-    if (step === 1 && step1Valid) {
-      createCustomerEarly();
-    }
-  }, [step, step1Valid, createCustomerEarly]);
+  // Customer is created when moving past Step 1 (next()) or on doc upload / final submit fallback
 
   // ==========================================
   // DYNAMIC STEPS
@@ -1121,6 +1206,7 @@ export default function MultiStepApplicationForm({
           ? `${url}#pwd=${encodeURIComponent(step2.bankingPassword)}`
           : url;
 
+      const companyIdHeader = requestConfig?.headers?.companyid;
       await createDocument(
         {
           customer_id: activeCustomerId,
@@ -1128,6 +1214,7 @@ export default function MultiStepApplicationForm({
           type: docType,
           document_name: file.name || docType,
           name: file.name || docType,
+          ...(companyIdHeader ? { company_id: Number(companyIdHeader) } : {}),
         },
         requestConfig,
       );
@@ -1511,8 +1598,8 @@ export default function MultiStepApplicationForm({
       });
       let newCustomerId = customerId;
 
-      if (!editMode && !newCustomerId) {
-        console.log("⚠️ Creating customer in submit fallback...");
+      if (!newCustomerId) {
+        setStage("Creating customer profile");
 
         const customerRes = await coreApi.post(
           "/create-customer",
@@ -1528,41 +1615,57 @@ export default function MultiStepApplicationForm({
         if (!newCustomerId) throw new Error("CustomerId not returned");
 
         setCustomerId(String(newCustomerId));
+      } else {
+        setStage("Updating customer profile");
+        await updateCustomer(
+          newCustomerId,
+          {
+            name: `${step1.title} ${step1.name}`.trim(),
+            email: step1.email,
+            contact: step1.contact,
+            dob: step1.dob,
+            ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
+          },
+          requestConfig,
+        );
       }
 
       if (!newCustomerId) throw new Error("CustomerId not returned from API");
       setCustomerId(String(newCustomerId));
 
-      if (!editMode) {
-        setStage("Creating customer info");
-
-        // 2) create-customer-info
-        await coreApi.post(
-          "/create-customer-info",
-          {
-            customer_id: newCustomerId,
-            pan: step1.pan,
-            father_name: step1.father_name,
-            mother_name: step1.mother_name,
-            working_address: step1.working_address,
-            permanent_address: step1.permanent_address,
-            current_address: step1.current_address,
-            city: step1.city,
-            state: step1.state,
-            employment_type: step1.employment_type,
-            company_type: step0.businessEntityType,
-            occupation: step0.professionalType,
-            lead_type: step0.leadType,
-            
-            // Co-Applicant details sent to backend
-            co_applicant_name: step1.co_applicant_name,
-            co_applicant_email: step1.co_applicant_email,
-            co_applicant_contact: step1.co_applicant_contact,
-            co_applicant_mother_name: step1.co_applicant_mother_name,
-          },
-          requestConfig,
-        );
-      }
+      setStage("Saving customer info");
+      await upsertCustomerInfo(
+        newCustomerId,
+        {
+          pan: step1.pan,
+          father_name: step1.father_name,
+          mother_name: step1.mother_name,
+          working_address: step1.working_address,
+          permanent_address: step1.permanent_address,
+          current_address: step1.current_address,
+          city: step1.city,
+          state: step1.state,
+          ...(step1.pincode ? { zipcode: step1.pincode, pincode: step1.pincode } : {}),
+          employment_type: step1.employment_type,
+          company_type: step0.businessEntityType,
+          occupation: step0.professionalType,
+          lead_type: step0.leadType || null,
+          ...(step4?.salary
+            ? {
+                salary: step4.salary,
+                existing_emi: step4.existingEmi || "",
+                existing_liability: step4.existingLiability || "",
+              }
+            : {}),
+          // Co-Applicant details sent to backend
+          co_applicant_name: step1.co_applicant_name,
+          co_applicant_email: step1.co_applicant_email,
+          co_applicant_contact: step1.co_applicant_contact,
+          co_applicant_mother_name: step1.co_applicant_mother_name,
+          ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
+        },
+        requestConfig,
+      );
 
       const pendingStep2Files = (step2.files || []).filter(
         (file) => file.uri && !file.uri.startsWith("http") && !file.uploaded,
@@ -1587,8 +1690,9 @@ export default function MultiStepApplicationForm({
               customer_id: newCustomerId,
               document_url: finalUrl,
               type: docType,
-              document_name: docType,
-              name: docType,
+              document_name: file.name || docType,
+              name: file.name || docType,
+              ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
             },
             requestConfig,
           );
@@ -1607,10 +1711,11 @@ export default function MultiStepApplicationForm({
       if (partnerRows.length > 0) {
         await createCustomerPartners(
           partnerRows.map((person) => ({
-            customer_id: newCustomerId,
+            customer_id: Number(newCustomerId),
             aadhaar: person.aadhaar,
             pan: person.pan,
             mobile: person.mobile,
+            ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
           })),
           requestConfig,
         );
@@ -1643,224 +1748,197 @@ export default function MultiStepApplicationForm({
         }));
       }
 
-      // 3) create one application record with all providers, matching web.
-      if (!step0.providerAmounts?.length) {
-        throw new Error("No bank/lender selected. Please go back to Step 1 (Loan Details) and select at least one provider.");
-      }
-
-      if (editMode) {
-        // In edit mode: upload any newly picked documents and update customer info
-        const activeCustomerId = String(newCustomerId);
-        const requestConfig = await buildRequestConfig();
-
-        // Upload any pending step2 files
-        const pendingStep2 = (step2.files || []).filter(
-          (f) => f.uri && !f.uri.startsWith("http") && !f.uploaded
-        );
-        for (const file of pendingStep2) {
-          const docType = getStep2DocumentType(file);
-          const url = await uploadToS3(file, `document/${file.name || docType}`);
-          const finalUrl = docType === "bank statement" && step2.bankingPassword
-            ? `${url}#pwd=${encodeURIComponent(step2.bankingPassword)}`
-            : url;
-          await createDocument(
-            { customer_id: activeCustomerId, document_url: finalUrl, type: docType, document_name: docType, name: docType },
-            requestConfig,
-          );
+      // 3c) Upload any pending step4 certificates
+      const pendingStep4Certs = (step4.certificates || []).filter(isLocalPendingFile);
+      if (pendingStep4Certs.length > 0) {
+        setStage("Uploading certificates");
+        for (const file of pendingStep4Certs) {
+          await uploadDocumentFile(file, "certificate", String(newCustomerId), requestConfig);
         }
-        if (pendingStep2.length > 0) {
-          setStep2((prev) => ({ ...prev, files: prev.files.map((f) => ({ ...f, uploaded: true })) }));
-        }
-
-        // Upload any pending step3 files
-        const step3Entries: Array<[keyof Step3Values, string]> = [
-          ["aadharFront", "aadhaar front"],
-          ["aadharBack", "aadhaar back"],
-          ["pancard", "pancard"],
-          ["passportPhoto", "photo"],
-        ];
-        for (const [key, docType] of step3Entries) {
-          const file = step3[key];
-          if (file && file.uri && !file.uri.startsWith("http") && !file.uploaded) {
-            await uploadDocumentFile(file as PickedFile, docType, activeCustomerId, requestConfig);
-          }
-        }
-        if (step3Entries.some(([key]) => { const f = step3[key]; return f && f.uri && !f.uri.startsWith("http") && !f.uploaded; })) {
-          setStep3((prev) => ({
-            aadharFront: prev.aadharFront && !prev.aadharFront.uploaded ? { ...prev.aadharFront, uploaded: true } : prev.aadharFront,
-            aadharBack: prev.aadharBack && !prev.aadharBack.uploaded ? { ...prev.aadharBack, uploaded: true } : prev.aadharBack,
-            pancard: prev.pancard && !prev.pancard.uploaded ? { ...prev.pancard, uploaded: true } : prev.pancard,
-            passportPhoto: prev.passportPhoto && !prev.passportPhoto.uploaded ? { ...prev.passportPhoto, uploaded: true } : prev.passportPhoto,
-          }));
-        }
-
-        // Upload any pending step4 certificates
-        const pendingStep4 = (step4.certificates || []).filter(
-          (f: any) => f.uri && !f.uri.startsWith("http") && !f.uploaded
-        );
-        for (const file of pendingStep4) {
-          await uploadDocumentFile(file, "certificate", activeCustomerId, requestConfig);
-        }
-        if (pendingStep4.length > 0) {
-          setStep4((prev) => ({ ...prev, certificates: (prev.certificates || []).map((f: any) => ({ ...f, uploaded: true })) }));
-        }
-
-        // Update customer info (salary, emi, liability)
-        if (step4?.salary) {
-          try {
-            await updateCustomerInfo(
-              { customer_id: activeCustomerId, salary: step4.salary, existing_emi: step4.existingEmi || "", existing_liability: step4.existingLiability || "" },
-              requestConfig,
-            );
-          } catch (err) {
-            console.error("[editMode] Customer info update failed:", err);
-          }
-        }
-
-        setSubmitStatus((prev) => ({
+        setStep4((prev) => ({
           ...prev,
-          applicationCreated: true,
-          docsUploaded: true,
+          certificates: (prev.certificates || []).map((f: any) =>
+            isLocalPendingFile(f) ? { ...f, uploaded: true } : f,
+          ),
         }));
-        queryClient.invalidateQueries({ queryKey: ["tickets"] });
-        queryClient.invalidateQueries({ queryKey: ["customer-applications"] });
-        playSuccessToast();
-        return;
       }
 
-      setStage("Creating applications");
-
+      // 4) Resolve providers (matching Web: fall back to selectedProviders if providerAmounts is empty)
       const activeProviders = step0.providerAmounts?.length
         ? step0.providerAmounts
-        : [{ provider: 'Default Provider', amount: step0.loanAmount || 100000 }];
+        : (step0.selectedProviders || [])
+            .filter((p) => p && p !== "Others")
+            .map((provider) => ({ provider, amount: step0.loanAmount || "100000" }));
+
+      if (!activeProviders.length) {
+        throw new Error("No bank/lender selected. Please go back to Loan Details and select at least one provider.");
+      }
 
       const numericTenure = step0.tenure
-        ? Number(String(step0.tenure).split(" ")[0])
+        ? Number(String(step0.tenure).split(" ")[0]) || 5
         : 5;
+      const cleanCategory =
+        step0.loanCategory && String(step0.loanCategory) !== "null"
+          ? step0.loanCategory
+          : "unsecured";
+      const cleanLeadType =
+        step0.leadType && String(step0.leadType) !== "null" ? step0.leadType : null;
+      const serializedExistingLoans = JSON.stringify(
+        (step0.existingLoans || []).map((l: any) => ({
+          has_running_loans: l.hasRunningLoans === "yes" ? 1 : 0,
+          which_loan: l.hasRunningLoans === "yes" ? l.whichLoan || null : null,
+          loan_amount:
+            l.hasRunningLoans === "yes" && l.loanAmount
+              ? Number(l.loanAmount)
+              : null,
+          running_emi:
+            l.hasRunningLoans === "yes" && l.runningEmi
+              ? Number(l.runningEmi)
+              : null,
+        })),
+      );
 
-      const generatedAppIds: string[] = [];
+      setStage(editMode && editingApplicationId ? "Updating application" : "Creating applications");
 
       for (const pa of activeProviders) {
         if (!pa.provider) continue;
 
-        const application_no = generateApplicationNumber();
-        generatedNumbers.push(application_no);
-
         const finalAmount = pa.amount ? Number(pa.amount) : Number(step0.loanAmount || 100000);
 
-        const applicationPayload = {
-          application_no,
-          customer_id: newCustomerId,
-          provider: pa.provider,
-          amount: finalAmount,
-          loan_type: step0.loanType || "personal loan",
-          loan_category: step0.loanCategory || "unsecured",
-          tenure: numericTenure,
-          has_running_loans: step0.existingLoans?.[0]?.hasRunningLoans === "yes" ? 1 : 0,
-          which_loan:
-            step0.existingLoans?.[0]?.hasRunningLoans === "yes"
-              ? step0.existingLoans[0].whichLoan || ""
-              : "",
-          running_loan_amount:
-            step0.existingLoans?.[0]?.hasRunningLoans === "yes" &&
-            step0.existingLoans[0].loanAmount
-              ? Number(step0.existingLoans[0].loanAmount)
-              : null,
-          existing_loans: JSON.stringify(
-            (step0.existingLoans || []).map((l: any) => ({
-              has_running_loans: l.hasRunningLoans === "yes" ? 1 : 0,
-              which_loan: l.hasRunningLoans === "yes" ? l.whichLoan || null : null,
-              loan_amount:
-                l.hasRunningLoans === "yes" && l.loanAmount
-                  ? Number(l.loanAmount)
-                  : null,
-              running_emi:
-                l.hasRunningLoans === "yes" && l.runningEmi
-                  ? Number(l.runningEmi)
-                  : null,
-            })),
-          ),
-          case_type: step0.caseType || "fresh",
-          application_date: new Date().toISOString(),
-          ...(useCompanyIdString
-            ? { company_id: Number(useCompanyIdString) }
-            : {}),
-          ...(isOmsStaff && appliedByNumber
-            ? { applied_by: appliedByNumber, source: "lendgrid", is_picked: 0 }
-            : { source: "lendgrid", is_picked: 0 }),
-          ...(selectedCompany?.id ? { aggregator_id: selectedCompany.id } : {}),
-          ...(aggregatorMemberId ? { aggregator_member_id: aggregatorMemberId } : {}),
-        };
+        // Pre-flight duplicate check safeguard before updating or creating (mirrors Web)
+        try {
+          const dupRes = await coreApi.post(
+            "/check-duplicate-application",
+            {
+              customerId: newCustomerId ? Number(newCustomerId) : undefined,
+              mobile: step1.contact ? String(step1.contact).trim() : undefined,
+              pan: step1.pan ? String(step1.pan).trim().toUpperCase() : undefined,
+              providers: [pa.provider],
+              excludeApplicationId:
+                editMode && editingApplicationId ? Number(editingApplicationId) : undefined,
+            },
+            requestConfig,
+          );
+          if (dupRes?.data?.data?.isDuplicate) {
+            throw new Error(
+              dupRes.data.data.message ||
+                `An application with lender "${pa.provider}" already exists for this customer within 30 days.`,
+            );
+          }
+        } catch (dupErr: any) {
+          if (
+            dupErr?.response?.status === 409 ||
+            dupErr?.response?.data?.data?.isDuplicate ||
+            dupErr?.message?.includes("already exists")
+          ) {
+            throw dupErr;
+          }
+          console.warn("[MultiStepApplicationForm] Duplicate check note:", dupErr?.message);
+        }
 
-        console.log("[MultiStepApplicationForm] create-application payload", {
-          selectedCompany,
-          companyId: useCompanyIdString,
-          isOmsStaff,
-          appliedBy: appliedByNumber,
-          applicationPayload,
-        });
-
-        const appRes = await coreApi.post(
-          "/create-application",
-          applicationPayload,
-          requestConfig,
+        const isSameAsOriginal = Boolean(
+          editMode &&
+            editingApplicationId &&
+            originalProvider &&
+            pa.provider.trim().toLowerCase() === originalProvider.trim().toLowerCase(),
         );
 
-        const applicationId =
-          appRes?.data?.data?.applicationId ||
-          appRes?.data?.data?.id ||
-          appRes?.data?.id;
+        if (isSameAsOriginal && editingApplicationId) {
+          const updatePayload = {
+            applicationId: Number(editingApplicationId),
+            amount: finalAmount,
+            tenure: numericTenure,
+            provider: pa.provider,
+            loan_type: step0.loanType || "personal loan",
+            loan_category: cleanCategory,
+            lead_type: cleanLeadType,
+            existing_loans: serializedExistingLoans,
+            case_type: step0.caseType || "fresh",
+            ...(step0.businessEntityType ? { business_entity_type: step0.businessEntityType } : {}),
+            ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
+          };
 
-        if (applicationId) {
-          generatedAppIds.push(applicationId);
-          try {
-            await coreApi.post(
-              "/create-loan-tracking",
-              {
-                customer_application_id: applicationId,
-                status: "submitted",
-                ...(useCompanyIdString
-                  ? { company_id: Number(useCompanyIdString) }
-                  : {}),
-              },
-              requestConfig,
-            );
-          } catch (e) {
-            console.warn("Tracking creation failed, continuing...", e);
+          await updateApplicationApi(editingApplicationId, updatePayload, requestConfig);
+          setSubmitStatus((p) => ({ ...p, applicationCreated: true }));
+        } else {
+          const application_no = generateApplicationNumber();
+          generatedNumbers.push(application_no);
+
+          const applicationPayload = {
+            customer_id: newCustomerId,
+            application_no,
+            amount: finalAmount,
+            tenure: numericTenure,
+            provider: pa.provider,
+            loan_type: step0.loanType || "personal loan",
+            loan_category: cleanCategory,
+            lead_type: cleanLeadType,
+            existing_loans: serializedExistingLoans,
+            case_type: step0.caseType || "fresh",
+            source: "lendgrid",
+            ...(step0.businessEntityType ? { business_entity_type: step0.businessEntityType } : {}),
+            ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
+            ...(isOmsStaff && appliedByNumber ? { applied_by: appliedByNumber } : {}),
+            ...(selectedCompany?.id ? { aggregator_id: selectedCompany.id } : {}),
+            ...(aggregatorMemberId ? { aggregator_member_id: aggregatorMemberId } : {}),
+          };
+
+          console.log("[MultiStepApplicationForm] create-application payload", {
+            selectedCompany,
+            companyId: useCompanyIdString,
+            isOmsStaff,
+            appliedBy: appliedByNumber,
+            applicationPayload,
+          });
+
+          const appRes = await coreApi.post(
+            "/create-application",
+            applicationPayload,
+            requestConfig,
+          );
+
+          setSubmitStatus((p) => ({ ...p, applicationCreated: true }));
+
+          const applicationId =
+            appRes?.data?.data?.applicationId ||
+            appRes?.data?.data?.id ||
+            appRes?.data?.id;
+
+          if (applicationId) {
+            try {
+              await coreApi.post(
+                "/create-loan-tracking",
+                {
+                  customer_application_id: applicationId,
+                  status: "submitted",
+                  ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
+                },
+                requestConfig,
+              );
+            } catch (e) {
+              console.warn("Tracking creation failed, continuing...", e);
+            }
           }
         }
       }
 
-      // Update the state with the numbers (comma separated if multiple)
-      setApplicationNo(generatedNumbers.join(", "));
-      setSubmitStatus((p) => ({ ...p, applicationCreated: true }));
-
-      // 4) Update salary if present
-      if (step4?.salary) {
-        try {
-          await updateCustomerInfo(
-            {
-              customer_id: String(newCustomerId),
-              salary: step4.salary,
-              existing_emi: step4.existingEmi || "",
-              existing_liability: step4.existingLiability || "",
-            },
-            requestConfig,
-          );
-        } catch (err: any) {
-          console.error("Salary update failed:", err);
-        }
+      if (generatedNumbers.length > 0) {
+        setApplicationNo(generatedNumbers.join(", "));
       }
-
       setSubmitStatus((p) => ({
         ...p,
+        applicationCreated: true,
         docsUploaded: true,
         docUploadFailed: false,
-        lastStage: "Application & documents submitted successfully.",
+        lastStage:
+          editMode && editingApplicationId
+            ? "Application & documents updated successfully."
+            : "Application & documents submitted successfully.",
       }));
 
       playSuccessToast();
 
+      queryClient.invalidateQueries({ queryKey: ["tickets"] });
       queryClient.invalidateQueries({ queryKey: ["customer-applications"] });
     } catch (e: any) {
       const msg = getPrettyError(e);
@@ -1974,7 +2052,9 @@ export default function MultiStepApplicationForm({
             {submitStatus.docUploadFailed && (
               <>
                 <Text style={{ color: theme.colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 }}>
-                  Upload failed — application was created. Please retry.
+                  {submitStatus.applicationCreated
+                    ? "Application saved, but a follow-up step failed. Please retry."
+                    : "Submission failed. Please check the error below and retry."}
                 </Text>
                 {!!submitStatus.docUploadError && (
                   <Text
@@ -2036,7 +2116,6 @@ export default function MultiStepApplicationForm({
             value={step0}
             onChange={setStep0}
             onValidityChange={setStep0Valid}
-            disabled={editMode}
           />
         )}
 
@@ -2046,7 +2125,6 @@ export default function MultiStepApplicationForm({
             onChange={setStep1}
             onValidityChange={() => {}}
             loanType={step0.loanType}
-            disabled={editMode}
           />
         )}
 
@@ -2063,7 +2141,6 @@ export default function MultiStepApplicationForm({
             employmentType={step1.employment_type}
             onUploadFile={uploadStep2File}
             uploadingFileKey={uploadingFileKey}
-            disabled={editMode}
           />
         )}
 
@@ -2074,7 +2151,6 @@ export default function MultiStepApplicationForm({
             customerId={customerId}
             onUploadFile={uploadStep3File}
             uploadingFileKey={uploadingFileKey}
-            disabled={editMode}
           />
         )}
 
@@ -2084,7 +2160,6 @@ export default function MultiStepApplicationForm({
             onChange={setStep4}
             onValidityChange={setStep4Valid}
             customerId={customerId}
-            disabled={editMode}
           />
         )}
 
@@ -2230,7 +2305,11 @@ export default function MultiStepApplicationForm({
                 marginBottom: 6,
               }}
             >
-              {editMode ? "Documents Updated!" : "Application Submitted!"}
+              {editMode
+                ? editingApplicationId
+                  ? "Application Updated!"
+                  : "Documents Updated!"
+                : "Application Submitted!"}
             </Text>
 
             {/* Application number badge */}
@@ -2404,7 +2483,11 @@ export default function MultiStepApplicationForm({
                 ? isUploading
                   ? "Uploading…"
                   : "Saving…"
-                : editMode ? "Save Documents" : "Submit Application"}
+                : editMode
+                ? editingApplicationId
+                  ? "Update Application"
+                  : "Save Documents"
+                : "Submit Application"}
             </Text>
           </TouchableOpacity>
         ) : (
