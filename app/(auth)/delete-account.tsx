@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Ionicons } from "@expo/vector-icons";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "expo-router";
@@ -69,6 +70,7 @@ function BrandHeader({ isDark }: { isDark: boolean }) {
 }
 
 export default function DeleteAccount() {
+  const pageRefresh = usePageRefresh();
   const router = useRouter();
   const theme = useTheme();
   const isDark = theme.dark;
@@ -121,7 +123,7 @@ export default function DeleteAccount() {
         barStyle={isDark ? "light-content" : "dark-content"}
         backgroundColor={theme.colors.background}
       />
-      <KeyboardAwareScrollView
+      <KeyboardAwareScrollView refreshControl={pageRefresh}
         style={{ flex: 1, backgroundColor: theme.colors.background }}
         contentContainerStyle={{ flexGrow: 1 }}
         keyboardShouldPersistTaps="handled"

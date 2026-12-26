@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Feather } from "@expo/vector-icons";
 import { useState } from "react";
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native";
@@ -546,6 +547,7 @@ function ProductModal({
 
 // ── Main screen ───────────────────────────────────────────────────────────────
 export default function SaasProductsScreen() {
+  const pageRefresh = usePageRefresh();
   const theme = useTheme();
   const [selected, setSelected] = useState<Product | null>(null);
 
@@ -553,7 +555,7 @@ export default function SaasProductsScreen() {
     <SafeAreaView
       style={[styles.safe, { backgroundColor: theme.colors.background }]}
     >
-      <ScrollView
+      <ScrollView refreshControl={pageRefresh}
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}

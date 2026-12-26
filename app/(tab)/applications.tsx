@@ -27,10 +27,14 @@ import {
   useTheme,
 } from "react-native-paper";
 
-import { useCustomerApplications } from "@/hooks/use-customer-applications_rest";
+import {
+  useCustomerApplications,
+  useOmsSubordinates,
+} from "@/hooks/use-customer-applications_rest";
 import { useTickets } from "@/hooks/use-tickets_rest";
 import { useAppConfig } from "@/contexts/ConfigContext";
 
+import ApplicationTracker from "@/components/ui/ApplicationsTicketsView/ApplicationTracker";
 import ApplicationsTicketsView from "@/components/ui/ApplicationsTicketsView/ApplicationsTicketsView";
 
 const decodeJwt = (token: string | null) => {
@@ -169,6 +173,7 @@ export function ApplicationsContent({ lockedTab }: ApplicationsContentProps) {
     });
   }, [notificationTicketId, params?.navId]);
 
+  const [selectedTeamMember, setSelectedTeamMember] = useState<string>("all");
   const [selectedCompanyId, setSelectedCompanyId] = useState<
     string | undefined
   >(undefined);
@@ -294,6 +299,25 @@ export function ApplicationsContent({ lockedTab }: ApplicationsContentProps) {
     (isOmsSales || userType === "sales") && salesUserId
       ? salesUserId
       : undefined;
+  const omsDesignation =
+    isOmsSales && typeof decodedClaims?.designation === "string"
+      ? decodedClaims.designation
+      : undefined;
+  const { data: omsSubordinates = [] } = useOmsSubordinates(
+    normalizedSalesUserId,
+    omsDesignation,
+    authLoaded && isOmsSales,
+  );
+  const hasTeamAccess = isOmsSales && omsSubordinates.length > 1;
+  const isTeamAllSelected = hasTeamAccess && selectedTeamMember === "all";
+  const selectedSubordinateId =
+    hasTeamAccess &&
+    selectedTeamMember !== "all" &&
+    selectedTeamMember !== String(normalizedSalesUserId)
+      ? selectedTeamMember
+      : undefined;
+  const useTeamScopeParam =
+    hasTeamAccess && (isTeamAllSelected || !!selectedSubordinateId);
   const applicationsCompanyId =
     isOmsSales && normalizedSalesUserId
       ? "101"
@@ -301,6 +325,8 @@ export function ApplicationsContent({ lockedTab }: ApplicationsContentProps) {
   const viewLockedTab =
     effectiveLockedTab ??
     (isOmsSales || isAggregatorMember ? "applications" : undefined);
+
+  const showUnifiedList = authLoaded && !viewLockedTab;
 
   useEffect(() => {
     if (authLoaded && isOmsSales && viewLockedTab !== "tickets") {
@@ -387,8 +413,11 @@ export function ApplicationsContent({ lockedTab }: ApplicationsContentProps) {
     limit: appsRowsPerPage,
     search: debouncedSearch || undefined,
     appliedBy: isAggregatorMember ? salesUserId : normalizedSalesUserId,
+    teamScope: useTeamScopeParam ? true : undefined,
+    memberId: selectedSubordinateId,
+    designation: useTeamScopeParam ? omsDesignation : undefined,
     companyId: applicationsCompanyId,
-    enabled: activeTab === "applications" && authLoaded,
+    enabled: !showUnifiedList && activeTab === "applications" && authLoaded,
   });
 
   const visibleAppsData = appsQuery.data;
@@ -403,11 +432,14 @@ export function ApplicationsContent({ lockedTab }: ApplicationsContentProps) {
         ? salesUserId
         : undefined,
     appliedBy: (isOmsSales || isAggregatorMember) ? "sales" : undefined,
+    teamScope: useTeamScopeParam ? true : undefined,
+    memberId: selectedSubordinateId,
+    designation: useTeamScopeParam ? omsDesignation : undefined,
     companyId: applicationsCompanyId,
     startDate,
     endDate,
     enabled:
-      activeTab === "tickets" &&
+      !showUnifiedList && activeTab === "tickets" &&
       authLoaded &&
       (!isOmsSales || !!normalizedSalesUserId) &&
       (!isAggregatorMember || !!salesUserId),
@@ -428,9 +460,10 @@ export function ApplicationsContent({ lockedTab }: ApplicationsContentProps) {
 
   useFocusEffect(
     useCallback(() => {
-      refetchApps?.();
-      refetchTickets?.();
-    }, [refetchApps, refetchTickets]),
+      if (!authLoaded || showUnifiedList) return;
+      if (viewLockedTab === "applications") refetchApps();
+      if (viewLockedTab === "tickets") refetchTickets();
+    }, [authLoaded, showUnifiedList, viewLockedTab, refetchApps, refetchTickets]),
   );
 
   useEffect(() => {
@@ -454,6 +487,23 @@ export function ApplicationsContent({ lockedTab }: ApplicationsContentProps) {
     }, 500);
     return () => clearTimeout(handler);
   }, [ticketsRowsPerPageInput, ticketsRowsPerPage]);
+
+  if (!authLoaded) return <ActivityIndicator style={{ flex: 1 }} />;
+  if (showUnifiedList) {
+    return (
+      <ApplicationTracker
+        key={[applicationsCompanyId, salesUserId, params.tab, notificationTicketId, params.navId].join(":")}
+        companyId={applicationsCompanyId}
+        userId={normalizedSalesUserId}
+        pickedOnly={params.tab === "tickets" || !!notificationTicketId}
+        ticketId={notificationTicketId || undefined}
+        openTicket={shouldOpenNotificationTicket}
+        hasTeamAccess={hasTeamAccess}
+        teamMembers={omsSubordinates}
+        designation={omsDesignation}
+      />
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -525,6 +575,15 @@ export function ApplicationsContent({ lockedTab }: ApplicationsContentProps) {
           ticketsRowsPerPageInput={ticketsRowsPerPageInput}
           setTicketsRowsPerPageInput={setTicketsRowsPerPageInput}
           isOmsSales={isOmsSales}
+          currentUserId={normalizedSalesUserId}
+          hasTeamAccess={hasTeamAccess}
+          teamMembers={omsSubordinates}
+          selectedTeamMember={selectedTeamMember}
+          onSelectTeamMember={(memberVal) => {
+            setSelectedTeamMember(memberVal);
+            setAppsPage(1);
+            setTicketsPage(1);
+          }}
           lockedTab={viewLockedTab}
           hasSelectedCompany={!!selectedCompanyId}
           notificationTicketId={

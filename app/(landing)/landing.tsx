@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { useRef } from "react";
 import { Dimensions, ScrollView, StatusBar, View } from "react-native";
 
@@ -11,6 +12,7 @@ import {
 const { width } = Dimensions.get("window");
 
 export default function LandingScreen() {
+  const pageRefresh = usePageRefresh();
   const scrollViewRef = useRef<ScrollView | null>(null);
   const isSmallScreen = width <= 400;
 
@@ -27,7 +29,7 @@ export default function LandingScreen() {
         backgroundColor="transparent"
       />
 
-      <ScrollView
+      <ScrollView refreshControl={pageRefresh}
         ref={scrollViewRef}
         showsVerticalScrollIndicator={false}
         stickyHeaderIndices={[0]}

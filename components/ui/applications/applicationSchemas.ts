@@ -212,7 +212,7 @@ export const step1Schema = z.object({
     .max(30, "State name must not exceed 30 characters")
     .regex(/^[a-zA-Z\s]+$/, "State name should only contain letters"),
 
-  employment_type: z.enum(["salaried", "business", "professional"], {
+  employment_type: z.enum(["salaried", "business", "self_employed", "professional"], {
     message: "Employment type is required",
   }),
 

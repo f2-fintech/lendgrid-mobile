@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Feather } from "@expo/vector-icons";
 import * as FileSystem from "expo-file-system/legacy";
 import { useRouter } from "expo-router";
@@ -549,6 +550,7 @@ function ZeptoProductCard({
 // ─── MAIN SCREEN ARCHITECTURE ──────────────────────────────────────────────
 
 export default function LoanProductsScreen() {
+  const pageRefresh = usePageRefresh();
   const { colors } = useTheme();
   const router = useRouter();
   const { config } = useAppConfig();
@@ -728,7 +730,7 @@ export default function LoanProductsScreen() {
   };
 
   return (
-    <ScrollView
+    <ScrollView refreshControl={pageRefresh}
       style={[styles.container, { backgroundColor: colors.background }]}
       showsVerticalScrollIndicator={false}
     >

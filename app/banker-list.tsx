@@ -1,3 +1,5 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
+import { ScrollView } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { useAppConfig } from "../contexts/ConfigContext";
@@ -332,6 +334,7 @@ function SelectionScreen({
   selectedBank,
   selectedState,
 }: SelectionScreenProps) {
+  const pageRefresh = usePageRefresh(onRetry);
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
@@ -439,7 +442,7 @@ function SelectionScreen({
         <Text style={styles.selCountText}>
           {isLoading
             ? "Loading options..."
-            : `${filtered.length} ${stage}${filtered.length !== 1 ? "s" : ""} available`}
+            : error ? "Directory unavailable" : `${filtered.length} ${stage}${filtered.length !== 1 ? "s" : ""} available`}
         </Text>
       </View>
 
@@ -452,7 +455,7 @@ function SelectionScreen({
           </Text>
         </View>
       ) : error ? (
-        <View style={styles.selectionStateBox}>
+        <ScrollView refreshControl={pageRefresh} contentContainerStyle={[styles.selectionStateBox, { flexGrow: 1 }]}>
           <MaterialCommunityIcons
             name="cloud-alert-outline"
             size={34}
@@ -469,9 +472,10 @@ function SelectionScreen({
               <Text style={styles.selectionRetryText}>Retry</Text>
             </TouchableOpacity>
           )}
-        </View>
+        </ScrollView>
       ) : (
         <FlatList
+          refreshControl={pageRefresh}
           data={filtered}
           keyExtractor={(item) => item}
           showsVerticalScrollIndicator={false}
@@ -651,6 +655,7 @@ function DsaCodeCard({
 // ─────────────────────────────────────────────
 
 export default function BankerListScreen() {
+  const pageRefresh = usePageRefresh(() => loadFilteredBankers());
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const styles = useMemo(() => createBankerStyles(theme), [theme]);
@@ -691,7 +696,7 @@ export default function BankerListScreen() {
     } finally {
       setDirectoryLoading(false);
     }
-  }, []);
+  }, [config.isReviewMode]);
 
   useEffect(() => {
     loadDirectoryOptions();
@@ -726,7 +731,7 @@ export default function BankerListScreen() {
     } finally {
       setBankersLoading(false);
     }
-  }, [selectedBank, selectedState, selectedCity]);
+  }, [selectedBank, selectedState, selectedCity, config.isReviewMode]);
 
   useEffect(() => {
     if (searchStage === "done") {
@@ -988,6 +993,7 @@ export default function BankerListScreen() {
       </View>
 
       <FlatList
+        refreshControl={pageRefresh}
         data={filteredBankers}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}

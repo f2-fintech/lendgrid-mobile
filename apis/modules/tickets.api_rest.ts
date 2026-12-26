@@ -3,6 +3,17 @@ import { RestEnvelope, restRequest } from "@/apis/config/restClient";
 
 export interface TicketItem {
   ticketId: number;
+  appliedBy?: number | null;
+  appliedByName?: string | null;
+  companyId?: number | null;
+  company_id?: number;
+  applicationDate?: string;
+  applicationNumber?: number;
+  createdAt?: string;
+  customerId?: number;
+  customer_id?: number;
+  loanType?: string;
+  loanStatus?: string;
   applicationId?: number | null;
 
   customerName: string;
@@ -45,9 +56,13 @@ export function fetchTickets(params: {
   userId?: string | number;
   aggregatorMemberId?: string;
   appliedBy?: string;
+  teamScope?: boolean;
+  memberId?: string | number;
+  designation?: string;
   companyId?: string | number;
   startDate?: string;
   endDate?: string;
+  signal?: AbortSignal;
 }) {
   const companyId = params.companyId ? String(params.companyId) : undefined;
   const isNumericUserId = params.userId && /^\d+$/.test(String(params.userId));
@@ -60,6 +75,11 @@ export function fetchTickets(params: {
     ...(params.search ? { search: params.search, name: params.search } : {}),
     ...(params.status ? { status: params.status } : {}),
     ...(params.appliedBy ? { appliedBy: params.appliedBy } : {}),
+    ...(params.teamScope ? { teamScope: "true" } : {}),
+    ...(params.memberId !== undefined && params.memberId !== ""
+      ? { memberId: String(params.memberId) }
+      : {}),
+    ...(params.designation ? { designation: params.designation } : {}),
     ...(params.aggregatorMemberId ? { aggregatorMemberId: params.aggregatorMemberId } : {}),
     ...((params.userId && !isNumericUserId) ? { aggregatorMemberId: String(params.userId) } : {}),
     ...(companyId
@@ -83,13 +103,10 @@ export function fetchTickets(params: {
   return restRequest<RestEnvelope<TicketsPage>>(path, {
     method: "GET",
     params: queryParams,
-    config: companyId && companyId !== "all"
-      ? {
-          headers: {
-            companyid: companyId,
-          },
-        }
-      : undefined,
+    config: {
+      signal: params.signal,
+      ...(companyId && companyId !== "all" ? { headers: { companyid: companyId } } : {}),
+    },
   }).then((response) => {
     // FRONTEND FILTERING: Fix backend bug where it returns tickets from other companies.
     // We explicitly filter tickets by the requested companyId.

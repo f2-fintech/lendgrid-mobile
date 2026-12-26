@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Ionicons } from "@expo/vector-icons";
 import {
   Linking,
@@ -188,6 +189,7 @@ const DUMMY_DATA = [
 ];
 
 export default function DataScreen() {
+  const pageRefresh = usePageRefresh();
   const theme = useTheme();
 
   // Opens the native phone dialer
@@ -210,7 +212,7 @@ export default function DataScreen() {
         ]}
       >
         {/* Outer Vertical ScrollView handles scrolling up/down for the ENTIRE table perfectly in sync */}
-        <ScrollView
+        <ScrollView refreshControl={pageRefresh}
           showsVerticalScrollIndicator={true}
           contentContainerStyle={{ paddingBottom: 120 }}
         >

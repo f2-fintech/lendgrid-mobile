@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import React, { useState } from "react";
 import {
   StyleSheet,
@@ -199,6 +200,8 @@ function getPlayerHtml(videoUrl: string) {
 }
 
 export default function TrainingResourcesScreen() {
+  const [playerVersion, reloadPlayer] = useState(0);
+  const pageRefresh = usePageRefresh(() => reloadPlayer(v => v + 1));
   const theme = useTheme();
   const isDark = theme.dark;
 
@@ -242,7 +245,7 @@ export default function TrainingResourcesScreen() {
       >
         <View style={styles.videoContainer}>
           {activeLesson.videoUrl ? (
-            <WebView
+            <WebView key={playerVersion}
               source={
                 isYouTubeUrl(activeLesson.videoUrl)
                   ? { 
@@ -334,7 +337,7 @@ export default function TrainingResourcesScreen() {
       </View>
 
       {/* 2. BOTTOM ACCORDION LIST */}
-      <ScrollView
+      <ScrollView refreshControl={pageRefresh}
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}

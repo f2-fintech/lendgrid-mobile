@@ -27,7 +27,9 @@ const defaultConfig: AppConfig = {
 const ConfigContext = createContext<{
   config: AppConfig;
   isLoading: boolean;
+  refreshConfig: () => Promise<void>;
 }>({
+  refreshConfig: async () => {},
   config: defaultConfig,
   isLoading: true,
 });
@@ -38,8 +40,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [config, setConfig] = useState<AppConfig>(defaultConfig);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchConfig = async () => {
+  const refreshConfig = React.useCallback(async () => {
       try {
         // We use the base URL from env, removing /api/v1 or /graphql if present, since our endpoint is at root
         const baseUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://192.168.1.5:4000')
@@ -57,12 +58,12 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } finally {
         setIsLoading(false);
       }
-    };
-    fetchConfig();
   }, []);
 
+  useEffect(() => { void refreshConfig(); }, [refreshConfig]);
+
   return (
-    <ConfigContext.Provider value={{ config, isLoading }}>
+    <ConfigContext.Provider value={{ config, isLoading, refreshConfig }}>
       {children}
     </ConfigContext.Provider>
   );

@@ -1,6 +1,6 @@
 // CustomSplashScreen.tsx
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   Animated,
@@ -43,6 +43,12 @@ export default function CustomSplashScreen({
   const theme = useTheme();
   const logoSource = theme.dark ? LogoDark : LogoLight;
 
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
   const nextRouteRef = useRef(nextRoute);
   useEffect(() => {
     nextRouteRef.current = nextRoute;
@@ -68,12 +74,12 @@ export default function CustomSplashScreen({
     isUnmountedRef.current = false;
 
     const navigateWhenReady = () => {
-      if (isUnmountedRef.current) return;
+      if (isUnmountedRef.current || pathnameRef.current !== "/") return;
       if (isReadyRef.current) {
         router.replace(nextRouteRef.current as any);
       } else {
         const interval = setInterval(() => {
-          if (isUnmountedRef.current) {
+          if (isUnmountedRef.current || pathnameRef.current !== "/") {
             clearInterval(interval);
             return;
           }

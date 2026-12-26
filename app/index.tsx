@@ -97,6 +97,7 @@ export default function Index() {
               if (referrer) {
                 const parsed = parseReferralUrl('?' + referrer);
                 if (parsed?.ref) {
+                  const fingerprint = `${parsed.ref}|${parsed.refType || ""}|${parsed.cName || ""}`;
                   await AsyncStorage.multiSet([
                     ["referralCode", parsed.ref],
                     ["referralType", parsed.refType || ""],
@@ -104,8 +105,8 @@ export default function Index() {
                   ]);
 
                   const processed = await AsyncStorage.getItem("processedReferrer");
-                  if (processed !== parsed.ref) {
-                    await AsyncStorage.setItem("processedReferrer", parsed.ref);
+                  if (processed !== fingerprint) {
+                    await AsyncStorage.setItem("processedReferrer", fingerprint);
                     const query = `ref=${encodeURIComponent(parsed.ref)}${parsed.refType ? `&type=${encodeURIComponent(parsed.refType)}` : ''}${parsed.cName ? `&c_name=${encodeURIComponent(parsed.cName)}` : ''}${parsed.name ? `&name=${encodeURIComponent(parsed.name)}` : ''}`;
                     setNextRoute(`/(auth)/signup?${query}`);
                     setIsAuthReady(true);
@@ -126,9 +127,10 @@ export default function Index() {
               if (clipboardContent && (clipboardContent.includes("/signup?ref=") || clipboardContent.includes("lendgrid.in/signup") || clipboardContent.includes("lendgridmobile://"))) {
                 const parsed = parseReferralUrl(clipboardContent);
                 if (parsed?.ref) {
+                  const fingerprint = `${parsed.ref}|${parsed.refType || ""}|${parsed.cName || ""}`;
                   const processed = await AsyncStorage.getItem("processedClipboardRef");
-                  if (processed !== parsed.ref) {
-                    await AsyncStorage.setItem("processedClipboardRef", parsed.ref);
+                  if (processed !== fingerprint) {
+                    await AsyncStorage.setItem("processedClipboardRef", fingerprint);
                     await AsyncStorage.multiSet([
                       ["referralCode", parsed.ref],
                       ["referralType", parsed.refType || ""],

@@ -1,3 +1,4 @@
+import { startMobileSession } from "@/apis/config/mobileSession";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Buffer } from "buffer";
 import { useRouter } from "expo-router";
@@ -171,7 +172,7 @@ export function useOmsLogin() {
       setGraphqlAuthToken(null);
 
       // 🔥 STEP 4: SAVE NEW TOKEN
-      await AsyncStorage.setItem("token", result.access_token);
+      await startMobileSession(result.access_token, result.refresh_token, "employee");
       await AsyncStorage.setItem("authSource", "oms");
 
       // userType logic:

@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Ionicons } from "@expo/vector-icons";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -69,6 +70,7 @@ function BrandHeader({ isDark }: { isDark: boolean }) {
 }
 
 export default function ResetPassword() {
+  const pageRefresh = usePageRefresh();
   const router = useRouter();
   const params = useLocalSearchParams<{ token?: string | string[] }>();
   const token = useMemo(() => {
@@ -134,7 +136,7 @@ export default function ResetPassword() {
         barStyle={isDark ? "light-content" : "dark-content"}
         backgroundColor={theme.colors.background}
       />
-      <KeyboardAwareScrollView
+      <KeyboardAwareScrollView refreshControl={pageRefresh}
         style={{ flex: 1, backgroundColor: theme.colors.background }}
         contentContainerStyle={{ flexGrow: 1 }}
         keyboardShouldPersistTaps="handled"

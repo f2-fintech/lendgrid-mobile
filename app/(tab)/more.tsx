@@ -1,3 +1,5 @@
+import { endMobileSession } from "@/apis/config/mobileSession";
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ScrollView,
@@ -24,19 +26,18 @@ import { updateField } from "@/redux/features/profileSlice";
 import { useAppDispatch } from "@/hooks/lightDark";
 
 export default function MoreScreen() {
+  const pageRefresh = usePageRefresh(() => Promise.all([refreshConfig(), loadRole()]));
   const theme = useTheme();
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const { config } = useAppConfig();
+  const { config, refreshConfig } = useAppConfig();
   const insets = useSafeAreaInsets();
   
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [role, setRole] = useState("");
   const [appVersion, setAppVersion] = useState("1.0.0");
   
-  useEffect(() => {
-    setAppVersion(Constants.expoConfig?.version ?? "1.0.0");
-    const loadRole = async () => {
+  const loadRole = useCallback(async () => {
       try {
         const token = await AsyncStorage.getItem("token");
         const claims = decodeJwt(token);
@@ -45,9 +46,11 @@ export default function MoreScreen() {
       } catch (e) {
         console.error("Failed to load role in more screen", e);
       }
-    };
-    loadRole();
   }, []);
+  useEffect(() => {
+    setAppVersion(Constants.expoConfig?.version ?? "1.0.0");
+    void loadRole();
+  }, [loadRole]);
 
   const isAggregatorAdmin = role === "aggregator_admin";
 
@@ -111,8 +114,9 @@ export default function MoreScreen() {
   const handleLogout = async () => {
     setLogoutVisible(false);
     try {
-      await unregisterPushTokenForCurrentUser();
-      await clearLocalNotifications();
+      await unregisterPushTokenForCurrentUser().catch(() => {});
+      await clearLocalNotifications().catch(() => {});
+      await endMobileSession();
       await AsyncStorage.multiRemove([
         "token",
         "user",
@@ -135,7 +139,7 @@ export default function MoreScreen() {
 
   return (
     <>
-      <ScrollView 
+      <ScrollView refreshControl={pageRefresh}
         style={[styles.container, { backgroundColor: theme.colors.background }]}
         contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
       >

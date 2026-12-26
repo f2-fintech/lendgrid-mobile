@@ -48,13 +48,6 @@ export const signUpSchema = z
 
     const isMember = data.role === "AGGREGATOR_MEMBER";
     const isFreelancer = data.hasRegisteredBusiness === false;
-    if (!isMember && (!data.referralCode || !data.referralCode.trim())) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Referral code is required",
-        path: ["referralCode"],
-      });
-    }
     if (
       !isMember &&
       !isFreelancer &&

@@ -7,11 +7,11 @@ import {
   Observable,
   split,
 } from "@apollo/client";
-import { onError } from "@apollo/client/link/error";
+import { activeToken, onSessionToken, rememberSocialRefresh } from "./mobileSession";
 import { getMainDefinition } from "@apollo/client/utilities";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
-import { router } from "expo-router";
+
 import { Client, createClient } from "graphql-ws";
 
 //  Read env safely
@@ -61,7 +61,8 @@ export const setGraphqlAuthToken = (token: string | null) => {
   if (changed && wsClient) {
     console.log("[GRAPHQL CLIENT] WS dispose (token changed) => reconnect");
     try {
-      wsClient.dispose();
+      void wsClient.dispose();
+      wsClient = null;
     } catch (e) {
       console.warn("[GRAPHQL CLIENT] WS dispose error =>", e);
     }
@@ -71,25 +72,46 @@ export const setGraphqlAuthToken = (token: string | null) => {
 // --------------------
 //  HTTP link + auth headers
 // --------------------
+onSessionToken(token => {
+  if (token && authToken && token !== authToken && wsClient) {
+    authToken = token;
+    wsClient.terminate();
+  } else {
+    setGraphqlAuthToken(token);
+  }
+});
 const httpLink = new HttpLink({ uri: GRAPHQL_HTTP_URL });
 
 const authLink = new ApolloLink((operation, forward) => {
   return new Observable((observer) => {
     let subscription: any;
 
-    AsyncStorage.getItem("companyId")
-      .then((companyId) => {
+    const login = ["GoogleLogin", "AppleLogin"].includes(operation.operationName ?? "");
+    let stopped = false;
+    Promise.all([AsyncStorage.getItem("companyId"), login ? null : activeToken()])
+      .then(([companyId, access]) => {
+        if (stopped) return;
         operation.setContext(({ headers = {} }) => ({
           headers: {
             ...headers,
-            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-            ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+            ...(login ? { "X-LendGrid-Mobile": "1" } : {}),
+            ...(access ? { Authorization: "Bearer " + access } : {}),
             ...(companyId ? { companyid: companyId } : {}),
           },
         }));
-
         subscription = forward(operation).subscribe({
-          next: (value) => observer.next(value),
+          next: (value) => {
+            if (login) {
+              const raw = operation.getContext().response?.headers?.get("x-mobile-refresh");
+              const field = operation.operationName === "GoogleLogin" ? "googleLogin" : "appleLogin";
+              const data = value.data as any;
+              if (raw && data?.[field]?.access_token) rememberSocialRefresh(data[field].access_token, raw);
+            }
+            if (access && value.errors?.some(e => e.extensions?.code === "UNAUTHENTICATED")) {
+              void activeToken(access).catch(() => {});
+            }
+            observer.next(value);
+          },
           error: (error) => observer.error(error),
           complete: () => observer.complete(),
         });
@@ -97,6 +119,7 @@ const authLink = new ApolloLink((operation, forward) => {
       .catch((error) => observer.error(error));
 
     return () => {
+      stopped = true;
       subscription?.unsubscribe?.();
     };
   });
@@ -159,23 +182,6 @@ const wsApolloLink = new ApolloLink((operation) => {
 // --------------------
 //  split: subscriptions => wsApolloLink, rest => http
 // --------------------
-const errorLink = onError(({ graphQLErrors, networkError }) => {
-  if (graphQLErrors) {
-    for (const err of graphQLErrors) {
-      if (err.extensions?.code === "UNAUTHENTICATED") {
-        console.warn("[GRAPHQL CLIENT] Unauthenticated error. Clearing token.");
-        // Clear token which will also dispose wsClient
-        setGraphqlAuthToken(null);
-        // Also clear from AsyncStorage
-        AsyncStorage.removeItem("token");
-        AsyncStorage.removeItem("omsToken");
-        AsyncStorage.removeItem("accessToken");
-        router.replace("/(auth)/signin");
-      }
-    }
-  }
-});
-
 const link = split(
   ({ query }) => {
     const def = getMainDefinition(query);
@@ -184,7 +190,7 @@ const link = split(
     );
   },
   wsApolloLink,
-  errorLink.concat(authLink.concat(httpLink))
+  authLink.concat(httpLink)
 );
 
 // --------------------

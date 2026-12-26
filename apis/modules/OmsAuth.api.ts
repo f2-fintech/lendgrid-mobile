@@ -13,6 +13,7 @@ export interface OmsLoginPayload {
 
 export interface OmsLoginResponse {
   access_token: string;
+  refresh_token?: string;
   message?: string;
 }
 

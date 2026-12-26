@@ -1,3 +1,5 @@
+import { activeToken } from "@/apis/config/mobileSession";
+import { AppState } from "react-native";
 import {
   apolloClient,
   setGraphqlAuthToken,
@@ -7,7 +9,7 @@ import { ApolloProvider } from "@apollo/client/react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -161,12 +163,25 @@ function RootNavigation({
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    const renew = () => { void activeToken().catch(() => {}); };
+    const sub = AppState.addEventListener("change", state => {
+      if (state === "active") renew();
+    });
+    return () => sub.remove();
+  }, []);
+
   const [booted, setBooted] = useState(false);
   const colorScheme = useColorScheme();
   const [persistedTheme, setPersistedTheme] = useState<"light" | "dark" | null>(
     null,
   );
   const router = useRouter();
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
   const handleNavigationReady = useCallback(() => {
     SplashScreen.hideAsync();
   }, []);
@@ -326,8 +341,8 @@ export default function RootLayout() {
           ]);
         }
 
-        router.push({
-          pathname: "/(auth)/signup",
+        const navPayload = {
+          pathname: "/(auth)/signup" as const,
           params: {
             ...(ref ? { ref } : {}),
             ...(refType ? { type: refType } : {}),
@@ -335,7 +350,12 @@ export default function RootLayout() {
             ...(name ? { name } : {}),
             ...(email ? { email } : {}),
           },
-        });
+        };
+        if (pathnameRef.current === "/" || pathnameRef.current === "/signup") {
+          router.replace(navPayload);
+        } else {
+          router.push(navPayload);
+        }
       }
     });
 

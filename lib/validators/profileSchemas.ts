@@ -21,7 +21,7 @@ const BusinessTypeValues = [
 // allow backend string url OR picked file object OR null
 const optionalFile = yup
   .mixed()
-  .nullable(true)
+  .nullable()
   .notRequired()
   .test("file-shape", "Invalid file", (val: any) => {
     if (!val) return true;
@@ -57,7 +57,7 @@ export const ProfileSchema = yup.object().shape({
     .shape({
       uri: yup.string().notRequired(),
     })
-    .nullable(true)
+    .nullable()
     .default(null)
     .notRequired(),
 });

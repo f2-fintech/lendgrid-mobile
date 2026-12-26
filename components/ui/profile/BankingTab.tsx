@@ -1,38 +1,21 @@
-import { useEffect, useRef } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Text, TextInput, useTheme } from "react-native-paper";
 
 type Props = {
-  uiState?: { isEditMode: boolean; activeTab: string };
+  uiState?: { isEditMode: boolean; activeTab: string; flush?: () => void };
 };
 
 export default function BankingTab({ uiState }: Props) {
   const theme = useTheme();
   const isEditMode = !!uiState?.isEditMode;
-  const isActive = uiState?.activeTab === "banking";
-
-  const firstRef = useRef<any>(null);
-
   const {
     control,
     formState: { errors },
   } = useFormContext();
 
-  useEffect(() => {
-    if (isEditMode && isActive) {
-      setTimeout(() => firstRef.current?.focus?.(), 250);
-    }
-  }, [isEditMode, isActive]);
-
   return (
-    <KeyboardAwareScrollView
-      contentContainerStyle={{ paddingVertical: 10, flexGrow: 1 }}
-      keyboardShouldPersistTaps="handled"
-      enableOnAndroid={true}
-      extraScrollHeight={20}
-    >
+    <View>
       <Text
         variant="headlineSmall"
         style={{ fontWeight: "700", marginBottom: 6 }}
@@ -52,10 +35,10 @@ export default function BankingTab({ uiState }: Props) {
         name="accountHolderName"
         render={({ field }) => (
           <TextInput
-            ref={firstRef}
+
             label="Account Holder Name"
             mode="outlined"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
             editable={isEditMode}
@@ -77,16 +60,18 @@ export default function BankingTab({ uiState }: Props) {
         render={({ field }) => (
           <TextInput
             label="Account Number"
+            maxLength={18}
             mode="outlined"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
-            onBlur={field.onBlur}
+            onBlur={() => { field.onBlur(); uiState?.flush?.(); }}
             keyboardType="number-pad"
             editable={isEditMode}
             style={{ marginBottom: 4 }}
           />
         )}
       />
+      {!!errors.accountNumber && <Text style={{ color: theme.colors.error, marginBottom: 12 }}>{String(errors.accountNumber.message)}</Text>}
 
       <Controller
         control={control}
@@ -94,8 +79,9 @@ export default function BankingTab({ uiState }: Props) {
         render={({ field }) => (
           <TextInput
             label="IFSC Code"
+            maxLength={11}
             mode="outlined"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={(t) => field.onChange(t.toUpperCase())}
             onBlur={field.onBlur}
             autoCapitalize="characters"
@@ -104,6 +90,7 @@ export default function BankingTab({ uiState }: Props) {
           />
         )}
       />
+      {!!errors.ifscCode && <Text style={{ color: theme.colors.error, marginBottom: 12 }}>{String(errors.ifscCode.message)}</Text>}
 
       <Controller
         control={control}
@@ -112,7 +99,7 @@ export default function BankingTab({ uiState }: Props) {
           <TextInput
             label="Bank Name"
             mode="outlined"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
             editable={isEditMode}
@@ -120,8 +107,9 @@ export default function BankingTab({ uiState }: Props) {
           />
         )}
       />
+      {!!errors.bankName && <Text style={{ color: theme.colors.error, marginBottom: 12 }}>{String(errors.bankName.message)}</Text>}
 
       <View style={{ height: 50 }} />
-    </KeyboardAwareScrollView>
+    </View>
   );
 }

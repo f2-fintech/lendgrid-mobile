@@ -9,6 +9,7 @@ import { useSelector } from "react-redux";
 
 import CommissionHistoryList from "@/components/ui/dashboard/ApplicationsList";
 import DisbursalChart from "@/components/ui/dashboard/DisbursalChart";
+import DashboardActions from "@/components/ui/dashboard/DashboardActions";
 import HeroCard from "@/components/ui/dashboard/HeroCard";
 import LoanProductsSlider from "@/components/ui/dashboard/LoanProductsSlider";
 import QuickStats from "@/components/ui/dashboard/QuickStats";
@@ -22,9 +23,9 @@ import {
   useDisbursedTicketsByMonth,
 } from "@/hooks/use-aggregator-dashboard";
 import { useCommissionTransactionsInfinite } from "@/hooks/useCommissions";
+import { useProfile } from "@/hooks/useAuth";
+import { useAggregatorDetails } from "@/hooks/useAggregator";
 import { CommissionStatus } from "@/types/commissions";
-
-// No Mock Data used anymore
 
 export default function AggregatorDashboard() {
   const theme = useTheme();
@@ -56,6 +57,13 @@ export default function AggregatorDashboard() {
     }
   }, [isSalesUser, router]);
 
+  // The tab layout already loads the signed-in user into the profile query.
+  const { data: user } = useProfile(false);
+  const profileId = isSalesUser === false && user?.role?.toUpperCase() === "AGGREGATOR_ADMIN"
+    ? user.profileId ?? ""
+    : "";
+  const kyc = useAggregatorDetails(isFocused ? profileId : "");
+
   const appCount = useApplicationCount(true);
   const approved = useDashboardTicketStats({ status: "approved" }, true);
   const disbursed = useDashboardTicketStats({ status: "disbursed" }, true);
@@ -68,8 +76,10 @@ export default function AggregatorDashboard() {
     enabled: true,
   });
 
-  const commissionRows =
-    commissions.data?.pages?.flatMap((p) => p?.data ?? []) ?? [];
+  const commissionRows = useMemo(
+    () => commissions.data?.pages?.flatMap((p) => p?.data ?? []) ?? [],
+    [commissions.data?.pages],
+  );
 
   const totalCount =
     commissions.data?.pages?.[commissions.data.pages.length - 1]?.total ??
@@ -154,6 +164,7 @@ export default function AggregatorDashboard() {
       rejected.refetch(),
       disbursedByMonth.refetch(),
       commissions.refetch(),
+      ...(isFocused && profileId ? [kyc.refetch()] : []),
     ]);
 
     setRefreshing(false);
@@ -194,7 +205,7 @@ export default function AggregatorDashboard() {
       <StatusBar style={isDarkMode ? "light" : "dark"} />
 
       <ScrollView
-        contentContainerStyle={{ paddingTop: 16, paddingBottom: 120 }}
+        contentContainerStyle={{ paddingTop: 12, paddingBottom: 120 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -205,9 +216,13 @@ export default function AggregatorDashboard() {
         }
         showsVerticalScrollIndicator={false}
       >
-        {!config.isReviewMode && <LoanProductsSlider />}
+        <DashboardActions profile={profileId && kyc.data?._id === profileId ? kyc.data : undefined} />
 
         <HeroCard
+          loading={commissions.isLoading}
+          failed={commissions.isError && !commissions.data}
+          count={commissionRows.length}
+          totalCount={Number(totalCount)}
           earned={displayEarned}
           paid={displayPaid}
           pending={displayPending}
@@ -221,6 +236,7 @@ export default function AggregatorDashboard() {
         />
 
         <ServicesAndTools />
+        {!config.isReviewMode && <LoanProductsSlider />}
 
         <View style={{ marginBottom: 24, marginHorizontal: 20 }}>
           <DisbursalChart data={displayChartData} />

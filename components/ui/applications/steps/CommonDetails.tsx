@@ -1,3 +1,4 @@
+import { useFieldOutline } from "./useFieldOutline";
 import { Feather } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
 import {
@@ -67,6 +68,7 @@ export default function IndianStatePicker({
   onTouched,
 }: Props) {
   const theme = useTheme();
+  const { focused, outline, focusProps } = useFieldOutline();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
 
@@ -99,10 +101,7 @@ export default function IndianStatePicker({
         }}
         style={{
           padding: 14,
-          borderWidth: 1.5,
-          borderColor: error ? "#EF4444" : theme.colors.outline,
-          borderRadius: 12,
-          backgroundColor: theme.colors.surface,
+          ...outline(open, error),
           flexDirection: "row",
           alignItems: "center",
           gap: 10,
@@ -196,11 +195,8 @@ export default function IndianStatePicker({
                   marginTop: 12,
                   flexDirection: "row",
                   alignItems: "center",
-                  borderWidth: 1.2,
-                  borderColor: theme.colors.outline,
-                  borderRadius: 12,
+                  ...outline(focused === "search"),
                   paddingHorizontal: 12,
-                  backgroundColor: theme.colors.surfaceVariant,
                 }}
               >
                 <Feather
@@ -209,6 +205,7 @@ export default function IndianStatePicker({
                   color={theme.colors.onSurfaceVariant}
                 />
                 <TextInput
+                  {...focusProps("search")}
                   value={q}
                   onChangeText={setQ}
                   placeholder="Search state..."

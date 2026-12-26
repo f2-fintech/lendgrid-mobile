@@ -1,3 +1,5 @@
+import { startMobileSession } from "@/apis/config/mobileSession";
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { ThemeToggleBtn } from "@/components/common/AppHeader";
 import { Ionicons } from "@expo/vector-icons";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -6,6 +8,7 @@ import { Buffer } from "buffer";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
+import { useAppConfig } from "@/contexts/ConfigContext";
 import { useForm } from "react-hook-form";
 import {
   ActivityIndicator,
@@ -72,6 +75,14 @@ type Tab = "user" | "oms";
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function SignIn() {
+  const { refreshConfig } = useAppConfig();
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
+  const pageRefresh = usePageRefresh(() => {
+    setCaptchaToken(null);
+    setCaptchaRefreshKey(k => k + 1);
+    return refreshConfig();
+  });
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("user");
   const [snackbarVisible, setSnackbarVisible] = useState(false);
@@ -104,7 +115,7 @@ export default function SignIn() {
         translucent={false}
       />
 
-      <KeyboardAwareScrollView
+      <KeyboardAwareScrollView refreshControl={pageRefresh}
         style={{ flex: 1, backgroundColor: bg }}
         contentContainerStyle={{ flexGrow: 1 }}
         keyboardShouldPersistTaps="handled"
@@ -223,7 +234,7 @@ export default function SignIn() {
 
               {/* OMS Staff Tab */}
               <TouchableOpacity
-                onPress={() => setActiveTab("oms")}
+                onPress={() => { setCaptchaToken(null); setActiveTab("oms"); }}
                 activeOpacity={0.8}
                 style={{
                   flex: 1,
@@ -255,7 +266,7 @@ export default function SignIn() {
                     letterSpacing: 0.2,
                   }}
                 >
-                  Staff Login
+                  Employee Login
                 </Text>
               </TouchableOpacity>
             </View>
@@ -263,6 +274,10 @@ export default function SignIn() {
             {/* ── Form ── */}
             {activeTab === "user" ? (
               <UserLoginForm
+                captchaToken={captchaToken}
+                setCaptchaToken={setCaptchaToken}
+                captchaRefreshKey={captchaRefreshKey}
+                setCaptchaRefreshKey={setCaptchaRefreshKey}
                 router={router}
                 showError={showError}
                 isDark={isDark}
@@ -357,6 +372,7 @@ function FieldLabel({
 // USER LOGIN FORM
 // ─────────────────────────────────────────────────────────────────────────────
 function UserLoginForm({
+  captchaToken, setCaptchaToken, captchaRefreshKey, setCaptchaRefreshKey,
   router,
   showError,
   isDark,
@@ -368,6 +384,10 @@ function UserLoginForm({
   dividerColor,
   accent,
 }: {
+  captchaToken: string | null;
+  setCaptchaToken: (token: string | null) => void;
+  captchaRefreshKey: number;
+  setCaptchaRefreshKey: React.Dispatch<React.SetStateAction<number>>;
   router: ReturnType<typeof useRouter>;
   showError: (msg: string) => void;
   isDark: boolean;
@@ -381,8 +401,6 @@ function UserLoginForm({
 }) {
   const [showPassword, setShowPassword] = useState(false);
   const { mutateAsync: login, isPending } = useLogin();
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [captchaRefreshKey, setCaptchaRefreshKey] = useState(0);
 
   const {
     setValue,
@@ -417,7 +435,7 @@ function UserLoginForm({
         }
 
         await AsyncStorage.clear();
-        await AsyncStorage.setItem("token", token);
+        await startMobileSession(token, response.refresh_token, "partner");
         await AsyncStorage.setItem("authSource", "user");
 
         const payload = parseJwt(token);
@@ -670,7 +688,7 @@ function UserLoginForm({
             }
 
             await AsyncStorage.clear();
-            await AsyncStorage.setItem("token", token);
+            await startMobileSession(token, undefined, "partner");
             await AsyncStorage.setItem("authSource", "user");
 
             const payload = parseJwt(token);
@@ -766,7 +784,7 @@ function UserLoginForm({
               }
 
               await AsyncStorage.clear();
-              await AsyncStorage.setItem("token", token);
+              await startMobileSession(token, undefined, "partner");
               await AsyncStorage.setItem("authSource", "user");
 
               const payload = parseJwt(token);
@@ -994,7 +1012,7 @@ function OmsStaffLoginForm({
             letterSpacing: 0.6,
           }}
         >
-          OMS STAFF ACCESS
+          EMPLOYEE ACCESS
         </Text>
       </View>
 
@@ -1084,7 +1102,7 @@ function OmsStaffLoginForm({
           </View>
         ) : (
           <Text style={{ color: "#FFFFFF", fontSize: 16, fontWeight: "700", letterSpacing: 0.3 }}>
-            Sign In as OMS Staff
+            Sign In as Employee
           </Text>
         )}
       </TouchableOpacity>

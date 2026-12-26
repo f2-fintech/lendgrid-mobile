@@ -1,3 +1,4 @@
+import { endMobileSession } from "@/apis/config/mobileSession";
 import { Feather, FontAwesome, Ionicons } from "@expo/vector-icons";
 import {
   Tabs,
@@ -148,11 +149,6 @@ const TabBarButton = ({ route, focused, opts, onPress, theme }: any) => {
     }).start();
   }, [focused, animatedValue]);
 
-  const translateY = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -16],
-  });
-
   const scale = animatedValue.interpolate({
     inputRange: [0, 1],
     outputRange: [0.3, 1],
@@ -163,19 +159,13 @@ const TabBarButton = ({ route, focused, opts, onPress, theme }: any) => {
     outputRange: [0, 1],
   });
 
-  const textOpacity = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0],
-  });
-
-  const textTranslateY = animatedValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 10],
-  });
+  const activeColor = theme.dark ? "#BBB9FF" : "#4741C6";
 
   return (
     <TouchableOpacity
       activeOpacity={0.8}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: focused }}
       onPress={onPress}
       style={{
         flex: 1,
@@ -188,9 +178,9 @@ const TabBarButton = ({ route, focused, opts, onPress, theme }: any) => {
         style={{
           alignItems: "center",
           justifyContent: "center",
-          width: 56,
-          height: 56,
-          transform: [{ translateY }],
+          width: 48,
+          height: 31,
+          marginBottom: 2,
         }}
       >
         <Animated.View
@@ -200,32 +190,25 @@ const TabBarButton = ({ route, focused, opts, onPress, theme }: any) => {
             left: 0,
             right: 0,
             bottom: 0,
-            backgroundColor: theme.colors.primary,
-            borderRadius: 28,
-            shadowColor: theme.colors.primary,
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.4,
-            shadowRadius: 8,
-            elevation: 6,
-            opacity: opacity,
+            backgroundColor: theme.dark ? "#373460" : "#EAE9FF",
+            borderRadius: 16,
+            opacity,
             transform: [{ scale }],
           }}
         />
         <Ionicons
           name={focused ? opts?._iconName : (`${opts?._iconName}-outline` as any)}
-          size={focused ? 24 : 24}
-          color={focused ? "#fff" : theme.colors.onSurfaceVariant}
+          size={22}
+          color={focused ? activeColor : theme.colors.onSurfaceVariant}
         />
       </Animated.View>
       <Animated.Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
         style={{
-          color: theme.colors.onSurfaceVariant,
+          color: focused ? activeColor : theme.colors.onSurfaceVariant,
           fontSize: 10,
-          fontWeight: "600",
-          position: "absolute",
-          bottom: 6,
-          opacity: textOpacity,
-          transform: [{ translateY: textTranslateY }],
+          fontWeight: focused ? "700" : "600",
         }}
       >
         {opts?._tabLabel}
@@ -755,8 +738,9 @@ export default function Layout() {
   const handleLogout = async () => {
     setLogoutVisible(false);
     try {
-      await unregisterPushTokenForCurrentUser();
-      await clearLocalNotifications();
+      await unregisterPushTokenForCurrentUser().catch(() => {});
+      await clearLocalNotifications().catch(() => {});
+      await endMobileSession();
       await AsyncStorage.multiRemove([
         "token",
         "user",

@@ -1,26 +1,24 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system";
-import { useEffect, useRef, useState } from "react";
+import * as FileSystem from "expo-file-system/legacy";
+import FileUploadField from "./FileUploadField";
+import type { ProfileSaving } from "./useProfileSaving";
+import { useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 import { ActivityIndicator, Image, TouchableOpacity, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { IconButton, Text, TextInput, useTheme } from "react-native-paper";
 
 import { uploadToS3 } from "@/lib/utils/utils";
 
 type Props = {
+  saving?: ProfileSaving;
   uiState?: { isEditMode: boolean; activeTab: string };
   onSnack?: (msg: string) => void;
 };
 
-export default function ProfileTab({ uiState, onSnack }: Props) {
+export default function ProfileTab({ uiState, onSnack, saving }: Props) {
   const theme = useTheme();
   const isEditMode = !!uiState?.isEditMode;
-  const isActive = uiState?.activeTab === "profile";
-
-  const firstNameRef = useRef<any>(null);
-
   const {
     control,
     formState: { errors },
@@ -35,12 +33,6 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
   const [uploading, setUploading] = useState(false);
 
   const displayUri = localPreview || avatar?.uri || null;
-
-  useEffect(() => {
-    if (isEditMode && isActive) {
-      setTimeout(() => firstNameRef.current?.focus?.(), 250);
-    }
-  }, [isEditMode, isActive]);
 
   const pickAvatar = async () => {
     if (!isEditMode || uploading) return;
@@ -108,12 +100,7 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
   };
 
   return (
-    <KeyboardAwareScrollView
-      contentContainerStyle={{ paddingVertical: 10, flexGrow: 1 }}
-      keyboardShouldPersistTaps="handled"
-      enableOnAndroid
-      extraScrollHeight={20}
-    >
+    <View>
       <Text
         variant="headlineSmall"
         style={{ fontWeight: "700", marginBottom: 6 }}
@@ -121,6 +108,11 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
         Profile Information
       </Text>
 
+      {saving ? (
+        <View style={{ marginBottom: 16 }}>
+          <FileUploadField field="avatar" label="Profile photo" uri={avatar?.uri} saving={saving} />
+        </View>
+      ) : (
       <View
         style={{ flexDirection: "row", alignItems: "center", marginBottom: 26 }}
       >
@@ -220,6 +212,7 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
           </Text>
         </View>
       </View>
+      )}
 
       <View
         style={{
@@ -250,9 +243,9 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
         name="firstName"
         render={({ field }) => (
           <TextInput
-            ref={firstNameRef}
+
             label="First Name"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
             mode="outlined"
             editable={isEditMode}
@@ -275,7 +268,7 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
         render={({ field }) => (
           <TextInput
             label="Last Name"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
             mode="outlined"
             editable={isEditMode}
@@ -298,8 +291,9 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
         render={({ field }) => (
           <TextInput
             label="Email Address"
+            onBlur={() => { field.onBlur(); saving?.flush(); }}
             keyboardType="email-address"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
             mode="outlined"
             editable={isEditMode}
@@ -324,7 +318,7 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
           <TextInput
             label="Phone Number"
             keyboardType="number-pad"
-            value={field.value}
+            value={field.value || ""}
             mode="outlined"
             editable={isEditMode}
             error={!!(errors as any).phone}
@@ -343,6 +337,6 @@ export default function ProfileTab({ uiState, onSnack }: Props) {
           {(errors as any).phone?.message}
         </Text>
       )}
-    </KeyboardAwareScrollView>
+    </View>
   );
 }

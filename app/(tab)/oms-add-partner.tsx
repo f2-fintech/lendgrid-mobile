@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import React, { useState } from "react";
 import {
   View,
@@ -17,6 +18,7 @@ import { restApi } from "@/apis/config/axiosConfig";
 import { useQueryClient } from "@tanstack/react-query";
 
 export default function OmsAddPartnerScreen() {
+  const pageRefresh = usePageRefresh();
   const theme = useTheme();
   const isDark = theme.dark;
   const router = useRouter();
@@ -136,7 +138,7 @@ export default function OmsAddPartnerScreen() {
         </View>
       </View>
 
-      <KeyboardAwareScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
+      <KeyboardAwareScrollView refreshControl={pageRefresh} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}>
         <View style={{ backgroundColor: cardBg, borderRadius: 20, padding: 20, borderWidth: 1, borderColor }}>
 
           {/* Referral Code Info Banner */}

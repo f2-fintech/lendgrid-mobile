@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { getReferralCodeApi } from "@/apis/modules/auth.api";
 import { FontAwesome } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
@@ -80,6 +81,7 @@ function PulsingRing() {
 }
 
 export default function InviteScreen() {
+  const pageRefresh = usePageRefresh(() => refetch());
   const theme = useTheme();
   const { colors } = theme;
   const isDark = theme.dark;
@@ -115,7 +117,7 @@ export default function InviteScreen() {
     accentGlow: isDark ? "rgba(255,215,0,0.06)" : "rgba(255,215,0,0.1)",
   };
 
-  const { data, isError, isLoading } = useQuery({
+  const { data, isError, isLoading, refetch } = useQuery({
     queryKey: ["referralCode"],
     queryFn: getReferralCodeApi,
   });
@@ -266,7 +268,7 @@ export default function InviteScreen() {
         ))}
       </View>
 
-      <ScrollView
+      <ScrollView refreshControl={pageRefresh}
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}

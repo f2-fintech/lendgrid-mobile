@@ -1,3 +1,4 @@
+import { useFieldOutline } from "./useFieldOutline";
 import { Feather } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import { useEffect, useMemo, useState } from "react";
@@ -42,6 +43,7 @@ export default function Step4AdditionalDetails({
   disabled,
 }: Props) {
   const theme = useTheme();
+  const { focused, outline, focusProps } = useFieldOutline();
   const [local, setLocal] = useState<Step4Values>(value);
   const [showAdditionalInfo, setShowAdditionalInfo] = useState(true);
 
@@ -105,19 +107,16 @@ export default function Step4AdditionalDetails({
           flexDirection: "row",
           alignItems: "center",
           paddingHorizontal: 16,
-          borderWidth: errorFor(key) ? 1 : 0,
-          borderColor: errorFor(key) ? "#EF4444" : "transparent",
-          borderRadius: 16,
-          backgroundColor: theme.colors.surfaceVariant,
+          ...outline(focused === key, errorFor(key)),
         }}
       >
         <Text style={{ color: theme.colors.onSurfaceVariant, marginRight: 8 }}>
-          ₹
+          {key==="totalExperience" ? "Yrs" : "₹"}
         </Text>
         <TextInput
           value={val}
           onChangeText={onChangeText}
-          onBlur={() => markTouched(key)}
+          {...focusProps(key, () => markTouched(key))}
           keyboardType="numeric"
           editable={!disabled}
           placeholder={placeholder}
@@ -165,8 +164,7 @@ export default function Step4AdditionalDetails({
               lineHeight: 20,
             }}
           >
-            Fill additional details (salary/turnover is required). Certificates
-            are optional.
+            Enter your yearly income or turnover. Minimum ₹50,000.
           </Text>
           <TouchableOpacity
             onPress={() => setShowAdditionalInfo(false)}
@@ -199,11 +197,11 @@ export default function Step4AdditionalDetails({
             marginBottom: 12,
           }}
         >
-          Additional Details
+          Income & liabilities
         </Text>
         {input(
           "salary",
-          "Salary/Turnover (p.a)",
+          "Annual salary or turnover",
           local.salary,
           (t) => setField("salary", t),
           "Enter amount",
@@ -211,11 +209,11 @@ export default function Step4AdditionalDetails({
         )}
         {input(
           "totalExperience",
-          "Total Experience (Years)",
+          "Experience in years (optional)",
           local.totalExperience,
           (t) => setField("totalExperience", t),
-          "Enter total experience",
-          true,
+          "Enter years",
+          false,
         )}
         {input(
           "existing_emi",

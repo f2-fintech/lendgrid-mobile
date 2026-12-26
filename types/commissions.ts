@@ -16,6 +16,7 @@ export interface CommissionTransaction {
   ruleId?: string | null;
   disbursedAmount: number;
   commissionAmount: number;
+  finalCommission?: number | null;
   commissionType: string;
   commissionRate: number;
   status: CommissionStatus;

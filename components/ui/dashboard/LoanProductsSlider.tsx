@@ -1,178 +1,103 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, Dimensions, Animated, Easing } from 'react-native';
-import { useTheme } from 'react-native-paper';
-import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { LOAN_PRODUCTS, LoanProduct } from '@/app/(tab)/loan-products';
-
-const { width } = Dimensions.get('window');
-
-// We duplicate the array many times to create a seamless infinite scrolling effect that doesn't run out
-const INFINITE_DATA = Array(50).fill(LOAN_PRODUCTS).flat();
+import { Feather } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import {
+  FlatList,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useTheme } from "react-native-paper";
+import { LOAN_PRODUCTS } from "@/app/(tab)/loan-products";
 
 export default function LoanProductsSlider() {
-  const theme = useTheme();
-  const isDark = !!theme?.dark;
+  const { colors, dark } = useTheme();
   const router = useRouter();
-  
-  const flatListRef = useRef<FlatList>(null);
-  // Keep track of the current scroll position so we don't jump back to 0
-  const scrollXRef = useRef(0);
-  const [isAutoScrolling, setIsAutoScrolling] = useState(true);
-  
-  // Auto-scroll animation logic
-  useEffect(() => {
-    if (!isAutoScrolling) return;
-
-    const interval = setInterval(() => {
-      scrollXRef.current += 1.5; // Smooth incremental scroll
-      flatListRef.current?.scrollToOffset({ offset: scrollXRef.current, animated: false });
-    }, 30); // 30ms interval for smooth scrolling
-
-    return () => clearInterval(interval);
-  }, [isAutoScrolling]);
-
-  const handleScroll = (event: any) => {
-    // Update the ref when the user manually scrolls so it resumes from there
-    scrollXRef.current = event.nativeEvent.contentOffset.x;
-  };
-
-  const handlePress = () => {
-    // Navigate to loan products page when a user clicks a slide
-    router.push('/(tab)/loan-products');
-  };
-
-  const renderItem = ({ item, index }: { item: LoanProduct; index: number }) => (
-    <TouchableOpacity
-      activeOpacity={0.8}
-      onPress={handlePress}
-      onPressIn={() => setIsAutoScrolling(false)}
-      onPressOut={() => setIsAutoScrolling(true)}
-      style={[
-        styles.slideItem,
-        { 
-          backgroundColor: isDark ? 'rgba(30, 41, 59, 0.7)' : '#FFFFFF',
-          borderColor: isDark ? 'rgba(51, 65, 85, 0.8)' : '#E5E7EB',
-        }
-      ]}
-    >
-      <View style={[styles.iconContainer, { backgroundColor: isDark ? 'rgba(99, 102, 241, 0.15)' : '#EEF2FF' }]}>
-        <Feather name={item.icon as any} size={16} color={isDark ? '#818CF8' : '#4F46E5'} />
-      </View>
-      
-      <View style={styles.textContainer}>
-        <Text style={[styles.title, { color: isDark ? '#F8FAFC' : '#1F2937' }]} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text style={[styles.subtitle, { color: isDark ? '#FFFFFF' : '#6B7280' }]} numberOfLines={1}>
-          {item.interestRate}
-        </Text>
-      </View>
-      
-      <View style={[styles.badge, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#D1FAE5' }]}>
-        <Text style={[styles.badgeText, { color: isDark ? '#34D399' : '#059669' }]}>
-          {item.maxAmount}
-        </Text>
-      </View>
-    </TouchableOpacity>
-  );
-
+  const { width } = useWindowDimensions();
+  const cardWidth = Math.min(width - 74, 336);
+  const open = () => router.push("/(tab)/loan-products");
+  const accent = dark ? "#BCB9FF" : "#4741C6";
   return (
-    <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Text style={[styles.sectionTitle, { color: isDark ? 'rgba(255,255,255,0.92)' : theme.colors.onSurface }]}>
-          Featured Loan Products
+    <View style={{ marginBottom: 22 }}>
+      <View style={styles.heading}>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.onSurface }]}>
+          Featured loans
         </Text>
-        <TouchableOpacity onPress={handlePress}>
-          <Text style={[styles.viewAllText, { color: isDark ? '#818CF8' : '#4F46E5' }]}>View All</Text>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="View all loan products"
+          onPress={open}
+          style={styles.link}
+        >
+          <Text style={{ fontSize: 13, fontWeight: "700", color: accent }}>View all</Text>
+          <Feather name="arrow-right" size={15} color={accent} />
         </TouchableOpacity>
       </View>
-
       <FlatList
-        ref={flatListRef}
-        data={INFINITE_DATA}
-        keyExtractor={(_, index) => `loan-slide-${index}`}
-        renderItem={renderItem}
         horizontal
+        data={LOAN_PRODUCTS}
+        keyExtractor={(item) => item.id}
         showsHorizontalScrollIndicator={false}
-        scrollEnabled={true}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
-        onScrollBeginDrag={() => setIsAutoScrolling(false)}
-        onScrollEndDrag={() => setIsAutoScrolling(true)}
-        contentContainerStyle={styles.listContainer}
+        contentContainerStyle={styles.list}
+        decelerationRate="fast"
+        snapToInterval={cardWidth + 12}
+        snapToAlignment="start"
+        renderItem={({ item }) => (
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={open}
+            style={[
+              styles.item,
+              {
+                width: cardWidth,
+                backgroundColor: colors.surface,
+                borderColor: dark ? "#37394B" : "#E4E6F0",
+              },
+            ]}
+          >
+            <Feather name={item.icon as keyof typeof Feather.glyphMap} size={21} color={accent} />
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={{ fontWeight: "700", fontSize: 14, color: colors.onSurface }}>
+                {item.title}
+              </Text>
+              <View style={styles.row}>
+                <Text style={{ fontSize: 12, color: colors.onSurfaceVariant }}>
+                  {item.interestRate}
+                </Text>
+                <Text
+                  style={{ fontSize: 12, fontWeight: "700", color: dark ? "#68E1BE" : "#04765B" }}
+                >
+                  {item.maxAmount}
+                </Text>
+              </View>
+            </View>
+          </TouchableOpacity>
+        )}
       />
     </View>
   );
 }
-
 const styles = StyleSheet.create({
-  container: {
-    marginVertical: 8,
+  heading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    marginHorizontal: 20,
+    marginBottom: 4,
   },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  viewAllText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  listContainer: {
-    paddingHorizontal: 16,
-    paddingBottom: 4,
-  },
-  slideItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 10,
-    marginHorizontal: 4,
-    borderRadius: 12,
+  title: { fontSize: 17, fontWeight: "700", letterSpacing: -0.25 },
+  link: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 44 },
+  list: { paddingHorizontal: 20, gap: 12 },
+  item: {
     borderWidth: 1,
-    width: 260,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  iconContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
-  },
-  textContainer: {
+    borderRadius: 16,
+    padding: 16,
+    gap: 13,
+    flexDirection: "row",
+    alignItems: "center",
     flex: 1,
-    justifyContent: 'center',
   },
-  title: {
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  subtitle: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  badge: {
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginLeft: 8,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-  }
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

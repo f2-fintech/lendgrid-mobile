@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -479,6 +480,7 @@ const bS = StyleSheet.create({
 
 // ─── MAIN SCREEN ──────────────────────────────────────────────────────────────
 export default function EMICalculatorScreen() {
+  const pageRefresh = usePageRefresh();
   const { colors } = useTheme();
   const router = useRouter();
   const S = colors;
@@ -722,7 +724,7 @@ export default function EMICalculatorScreen() {
       style={[styles.root, { backgroundColor: S.background }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <ScrollView
+      <ScrollView refreshControl={pageRefresh}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"

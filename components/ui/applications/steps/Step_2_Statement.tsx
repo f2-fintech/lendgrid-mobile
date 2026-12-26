@@ -1,3 +1,4 @@
+import { useFieldOutline } from "./useFieldOutline";
 import { Feather } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import React, { useEffect, useMemo, useState } from "react";
@@ -364,6 +365,7 @@ export default function Step2Statement({
   disabled,
 }: Props) {
   const theme = useTheme();
+  const { focused, outline, focusProps } = useFieldOutline();
   const { config } = useAppConfig();
   const loanWord = config.isReviewMode ? config.terminology.loanWord : "Loan";
   const safeValue = value || emptyStep2Value;
@@ -484,7 +486,7 @@ export default function Step2Statement({
           const isImg = (file.mimeType || "").startsWith("image/");
           const isPending = !!file.uri && !file.uri.startsWith("http") && !file.uploaded;
           const isAlreadyUploaded = !!file.uri && (file.uri.startsWith("http") || file.uploaded);
-          const isUploadingThis = uploadingFileKey === fieldKey;
+          const isUploadingThis = uploadingFileKey === file.uri;
 
           return (
             <View key={file.uri + idx} style={{ marginBottom: 8, borderRadius: 14, borderWidth: 1.5, borderColor: isAlreadyUploaded && !isPending ? "rgba(34,197,94,0.35)" : theme.colors.outlineVariant, backgroundColor: theme.colors.surfaceVariant, overflow: "hidden" }}>
@@ -545,25 +547,19 @@ export default function Step2Statement({
             onPress={() => pickDoc(fieldKey, label)}
             activeOpacity={0.85}
             style={{
-              borderWidth: 2,
-              borderStyle: "dashed",
+              borderWidth: 1,
               borderColor: theme.colors.primary,
               borderRadius: 16,
-              padding: 18,
+              padding: 12, flexDirection: "row", gap: 10,
               alignItems: "center",
               backgroundColor: `${theme.colors.primary}10`,
               marginTop: files.length ? 8 : 0,
             }}
           >
             <Feather name={files.length ? "plus" : "upload-cloud"} size={20} color={theme.colors.onSurfaceVariant} />
-            <Text style={{ color: theme.colors.onSurface, fontWeight: "800", marginTop: 4 }}>
-              {files.length ? `Add Another ${label}` : "Upload"}
+            <Text style={{ color: theme.colors.onSurface, fontWeight: "700", flex: 1 }}>
+              {files.length ? `Add Another ${label}` : "Choose file"}
             </Text>
-            {!files.length && (
-              <Text style={{ color: theme.colors.onSurfaceVariant, fontSize: 11, marginTop: 2 }}>
-                PDF / DOC / Images, max {MAX_MB}MB
-              </Text>
-            )}
           </TouchableOpacity>
         )}
       </View>
@@ -580,7 +576,7 @@ export default function Step2Statement({
         disabled={disabled}
         style={{
           padding: 14,
-          borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+          ...outline(personCountOpen),
           marginBottom: 12,
           flexDirection: "row",
           alignItems: "center",
@@ -622,13 +618,12 @@ export default function Step2Statement({
                     : "Mobile Number"
               }
               placeholderTextColor={theme.colors.onSurfaceVariant}
+              {...focusProps(index + key)}
               keyboardType={key === "pan" ? "default" : "numeric"}
               maxLength={key === "aadhaar" ? 12 : key === "pan" ? 10 : 10}
               editable={!disabled}
               style={{
-                borderWidth: 1,
-                borderColor: theme.colors.outline,
-                borderRadius: 10,
+                ...outline(focused === index + key),
                 paddingHorizontal: 12,
                 paddingVertical: 10,
                 color: theme.colors.onSurface,
@@ -651,7 +646,7 @@ export default function Step2Statement({
     <View>
       <View
         style={{
-          backgroundColor: theme.colors.tertiaryContainer,
+          backgroundColor: theme.colors.primaryContainer,
           padding: 14,
           borderRadius: 16,
           marginBottom: 16,
@@ -659,8 +654,8 @@ export default function Step2Statement({
           gap: 10,
         }}
       >
-        <Feather name="file-text" size={18} color={theme.colors.onTertiaryContainer} />
-        <Text style={{ flex: 1, color: theme.colors.onTertiaryContainer, lineHeight: 20 }}>
+        <Feather name="file-text" size={18} color={theme.colors.onPrimaryContainer} />
+        <Text style={{ flex: 1, color: theme.colors.onPrimaryContainer, lineHeight: 20 }}>
           {titleFor(loanType, loanWord)}
           {loanType === "business loan" && businessEntityType
             ? ` for ${businessEntityType.replace(/_/g, " ")}`
@@ -668,6 +663,7 @@ export default function Step2Statement({
         </Text>
       </View>
 
+      <Text style={{color:theme.colors.onSurfaceVariant,marginBottom:16,lineHeight:20}}>PDF, DOC or images · {MAX_MB} MB per file. You can add these later.</Text>
       {!!fileError && (
         <View style={{ backgroundColor: theme.colors.errorContainer, borderRadius: 12, padding: 12, marginBottom: 12 }}>
           <Text style={{ color: theme.colors.onErrorContainer, fontWeight: "800" }}>{fileError}</Text>
@@ -721,6 +717,8 @@ export default function Step2Statement({
             Bank Statement Password
           </Text>
           <TextInput
+            secureTextEntry autoCapitalize="none" autoCorrect={false}
+            {...focusProps("password")}
             value={bankingPasswordDraft}
             onChangeText={setBankingPasswordDraft}
             onEndEditing={() =>
@@ -730,20 +728,17 @@ export default function Step2Statement({
             placeholder="Enter PDF password if protected"
             placeholderTextColor={theme.colors.onSurfaceVariant}
             style={{
-              borderWidth: 1.5,
-              borderColor: theme.colors.outline,
-              borderRadius: 12,
+              ...outline(focused === "password"),
               paddingHorizontal: 12,
               paddingVertical: 12,
               color: theme.colors.onSurface,
-              backgroundColor: theme.colors.surface,
             }}
           />
         </View>
       )}
 
       <Text style={{ marginTop: 4, fontSize: 12, color: theme.colors.onSurfaceVariant }}>
-        Tip: You can skip this step if documents are not available.
+        Use Add later if you have no documents ready.
       </Text>
 
       <Modal visible={personCountOpen} transparent animationType="slide">

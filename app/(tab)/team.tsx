@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import React, { useState, useMemo } from "react";
 import {
   View,
@@ -55,6 +56,7 @@ function capitalizeName(name: string) {
 }
 
 export default function TeamManagementScreen() {
+  const pageRefresh = usePageRefresh(() => Promise.all([reloadUser(), ...(profileId ? [refetchProfile()] : [])]));
   const theme = useTheme();
   const { colors } = theme;
   const isDark = theme.dark;
@@ -82,7 +84,7 @@ export default function TeamManagementScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // ---------------- AUTHENTICATED USER DATA ----------------
-  const { data: userProfile, isLoading: loadingUserProfile } = useProfile();
+  const { data: userProfile, isLoading: loadingUserProfile, refetch: reloadUser } = useProfile();
   const profileId = userProfile?.profileId || "";
 
   // ---------------- AGGREGATOR DETAILS DATA ----------------
@@ -99,8 +101,8 @@ export default function TeamManagementScreen() {
 
   const isSubmitting = registerUserMutation.isPending || addTeamMemberMutation.isPending;
 
-  const teamInviteCode = profileData?.referralCode || "";
-  const teamCompanyName = profileData?.companyName || (userProfile as any)?.companyName || "";
+  const teamInviteCode = (profileData?.referralCode || "").trim();
+  const teamCompanyName = (profileData?.companyName || (userProfile as any)?.companyName || "").trim();
   const teamInviteLink = teamInviteCode
     ? `${WEB_BASE_URL}/signup?ref=${encodeURIComponent(teamInviteCode)}&type=member&c_name=${encodeURIComponent(teamCompanyName)}&source=mobile`
     : "";
@@ -116,11 +118,11 @@ export default function TeamManagementScreen() {
     if (!teamInviteLink) return;
     const message = `Join our team on LendGrid as an agent! Click the link below to get started:\n${teamInviteLink}\n\nReferral Code: ${teamInviteCode}`;
     try {
-      await Share.share({
-        message,
-        url: teamInviteLink,
-        title: "Join Our Team on LendGrid",
-      });
+      await Share.share(
+        Platform.OS === "ios"
+          ? { message, title: "Join Our Team on LendGrid" }
+          : { message, url: teamInviteLink, title: "Join Our Team on LendGrid" },
+      );
     } catch {
       Linking.openURL(`whatsapp://send?text=${encodeURIComponent(message)}`).catch(() => {});
     }
@@ -288,7 +290,7 @@ export default function TeamManagementScreen() {
         end={{ x: 1, y: 1 }}
       />
 
-      <ScrollView 
+      <ScrollView refreshControl={pageRefresh}
         style={styles.scrollView}
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}

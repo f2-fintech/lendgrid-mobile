@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Feather } from "@expo/vector-icons";
 import type { TextStyle, ViewStyle } from "react-native";
 import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -217,12 +218,13 @@ function FaqItem({
 // ─── Screen ──────────────────────────────────────────────────────────────────
 
 export default function HelpSupportScreen() {
+  const pageRefresh = usePageRefresh();
   const theme = useTheme();
   const { colors } = theme;
   const { config } = useAppConfig();
 
   return (
-    <ScrollView
+    <ScrollView refreshControl={pageRefresh}
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}

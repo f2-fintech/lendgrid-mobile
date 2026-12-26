@@ -10,6 +10,9 @@ type UseTicketsProps = {
   status?: string;
   userId?: string | number;
   appliedBy?: string;
+  teamScope?: boolean;
+  memberId?: string | number;
+  designation?: string;
   companyId?: string | number;
   startDate?: string;
   endDate?: string;
@@ -23,6 +26,9 @@ export function useTickets({
   status,
   userId,
   appliedBy,
+  teamScope,
+  memberId,
+  designation,
   companyId,
   startDate,
   endDate,
@@ -37,6 +43,9 @@ export function useTickets({
       status,
       userId,
       appliedBy,
+      teamScope,
+      memberId,
+      designation,
       companyId,
       startDate,
       endDate,
@@ -49,6 +58,9 @@ export function useTickets({
         status,
         userId,
         appliedBy,
+        teamScope,
+        memberId,
+        designation,
         companyId,
         startDate,
         endDate,

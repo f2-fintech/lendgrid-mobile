@@ -1,280 +1,68 @@
-import { useEffect, useRef } from "react";
 import { Controller, useFormContext } from "react-hook-form";
-import { ScrollView, View } from "react-native";
-import { Text, TextInput, useTheme } from "react-native-paper";
+import { View } from "react-native";
+import { ProgressBar, Text, TextInput, useTheme } from "react-native-paper";
 import FileUploadField from "./FileUploadField";
+import { kycProgress } from "./kyc-progress";
+import type { ProfileSaving } from "./useProfileSaving";
 
-const DOCUMENT_LABELS: Record<string, string> = {
-  gstCertificate: "GST Certificate",
-  addressProof: "Address Proof",
-};
+const labels = {
+  aadhaarFront: "Aadhaar front",
+  aadhaarBack: "Aadhaar back",
+  panCard: "PAN card",
+  addressProof: "Address proof",
+  gstCertificate: "GST certificate",
+} as const;
+type Doc = keyof typeof labels;
 
-type Props = {
-  uiState?: { isEditMode: boolean; activeTab: string };
-};
-
-const toFileObj = (v: any) => {
-  if (!v) return null;
-  if (typeof v === "string") return { uri: v };
-  if (typeof v?.uri === "string") return v;
-  return null;
-};
-
-export default function KYCTab({ uiState }: Props) {
-  const theme = useTheme();
-  const isEditMode = !!uiState?.isEditMode;
-  const isActive = uiState?.activeTab === "kyc";
-
-  const firstRef = useRef<any>(null);
-
-  const {
-    control,
-    watch,
-    formState: { errors },
-    setValue,
-  } = useFormContext();
-
-  const documents = watch("documents");
-
-  useEffect(() => {
-    if (isEditMode && isActive) {
-      setTimeout(() => firstRef.current?.focus?.(), 250);
-    }
-  }, [isEditMode, isActive]);
-
-  const setDoc = (key: string, file: any) => {
-    const updated = {
-      ...(documents || {}),
-      [key]: toFileObj(file),
-    };
-
-    setValue("documents", updated, {
-      shouldValidate: true,
-      shouldDirty: true,
-      shouldTouch: true,
-    });
-  };
-
-  const rawStatus = watch("kycStatus");
-
-  const STATUS_COLORS: Record<string, string> = {
-    PENDING: "#FFA726",
-    UNDER_REVIEW: "#42A5F5",
-    APPROVED: "#4CAF50",
-    REJECTED: "#E53935",
-    RESUBMIT: "#AB47BC",
-  };
-
-  const kycStatusLabel =
-    {
-      PENDING: "PENDING",
-      UNDER_REVIEW: "UNDER REVIEW",
-      APPROVED: "APPROVED",
-      REJECTED: "REJECTED",
-      RESUBMIT: "RESUBMIT",
-    }[rawStatus] || "PENDING";
-
-  // See all the kycStatus labels and update it
-
-  const statusColor = STATUS_COLORS[rawStatus] || "#FFA726";
-
-  return (
-    <ScrollView>
-      <View>
-        {/* KYC STATUS BOX */}
-        <View
-          style={{
-            backgroundColor: theme.colors.surfaceVariant,
-            padding: 16,
-            borderRadius: 12,
-            marginBottom: 26,
-          }}
-        >
-          <Text style={{ fontWeight: "700", fontSize: 18, marginBottom: 4 }}>
-            KYC Status
-          </Text>
-
-          <Text
-            style={{ marginBottom: 16, color: theme.colors.onSurfaceVariant }}
-          >
-            Review the KYC verification status.
-          </Text>
-
-          <Text style={{ marginBottom: 8 }}>Status</Text>
-
-          <View
-            style={{
-              alignSelf: "flex-start",
-              backgroundColor: statusColor,
-              paddingVertical: 6,
-              paddingHorizontal: 16,
-              borderRadius: 20,
-              marginBottom: 16,
-            }}
-          >
-            <Text style={{ color: "white", fontWeight: "700" }}>
-              {kycStatusLabel}
-            </Text>
-          </View>
-
-          {rawStatus === "REJECTED" && (
-            <>
-              <Text style={{ marginBottom: 8 }}>Rejection Reason</Text>
-              <TextInput
-                mode="outlined"
-                editable={false}
-                multiline
-                value={watch("kycRejectionReason")}
-                style={{ marginBottom: 20 }}
-              />
-            </>
-          )}
-        </View>
-
-        {/* AADHAAR DETAILS */}
-        <View
-          style={{
-            backgroundColor: theme.colors.surfaceVariant,
-            padding: 16,
-            borderRadius: 12,
-            marginBottom: 26,
-          }}
-        >
-          <Text style={{ fontWeight: "700", marginBottom: 12 }}>
-            Aadhaar Details
-          </Text>
-
-          <Controller
-            control={control}
-            name="aadhaarNumber"
-            render={({ field }) => (
-              <TextInput
-                ref={firstRef}
-                label="Aadhaar Number"
-                mode="outlined"
-                maxLength={12}
-                keyboardType="number-pad"
-                value={field.value || ""}
-                onChangeText={(t) => field.onChange(t.replace(/[^0-9]/g, ""))}
-                onBlur={field.onBlur}
-                editable={isEditMode}
-                style={{ marginBottom: 4 }}
-              />
-            )}
-          />
-
-          {!!errors.aadhaarNumber && (
-            <Text style={{ color: theme.colors.error, marginBottom: 20 }}>
-              {errors.aadhaarNumber.message as any}
-            </Text>
-          )}
-
-          <FileUploadField
-            label="Aadhaar Front"
-            file={documents?.aadhaarFront}
-            onPick={(f) => isEditMode && setDoc("aadhaarFront", f)}
-            onRemove={() => isEditMode && setDoc("aadhaarFront", null)}
-            error={errors.documents?.aadhaarFront?.uri?.message as any}
-            disabled={!isEditMode}
-          />
-
-          <View style={{ height: 16 }} />
-
-          <FileUploadField
-            label="Aadhaar Back"
-            file={documents?.aadhaarBack}
-            onPick={(f) => isEditMode && setDoc("aadhaarBack", f)}
-            onRemove={() => isEditMode && setDoc("aadhaarBack", null)}
-            error={errors.documents?.aadhaarBack?.uri?.message as any}
-            disabled={!isEditMode}
-          />
-        </View>
-
-        {/* PAN DETAILS */}
-        <View
-          style={{
-            backgroundColor: theme.colors.surfaceVariant,
-            padding: 16,
-            borderRadius: 12,
-            marginBottom: 26,
-          }}
-        >
-          <Text style={{ fontWeight: "700", marginBottom: 12 }}>
-            PAN Details
-          </Text>
-
-          <Controller
-            control={control}
-            name="panNumber"
-            render={({ field }) => (
-              <TextInput
-                label="PAN Number"
-                mode="outlined"
-                autoCapitalize="characters"
-                maxLength={10}
-                value={field.value || ""}
-                onChangeText={field.onChange}
-                onBlur={field.onBlur}
-                editable={isEditMode}
-                style={{ marginBottom: 4 }}
-              />
-            )}
-          />
-
-          {!!errors.panNumber && (
-            <Text style={{ color: theme.colors.error, marginBottom: 20 }}>
-              {errors.panNumber.message as any}
-            </Text>
-          )}
-
-          <FileUploadField
-            label="PAN Card"
-            file={documents?.panCard}
-            onPick={(f) => isEditMode && setDoc("panCard", f)}
-            onRemove={() => isEditMode && setDoc("panCard", null)}
-            error={errors.documents?.panCard?.uri?.message as any}
-            disabled={!isEditMode}
-          />
-        </View>
-
-        {/* ADDITIONAL DOCS */}
-        <View
-          style={{
-            backgroundColor: theme.colors.surfaceVariant,
-            padding: 16,
-            borderRadius: 12,
-            marginBottom: 60,
-          }}
-        >
-          {(() => {
-            const hasRegisteredBusiness = watch("hasRegisteredBusiness");
-            const isFreelance = hasRegisteredBusiness === false;
-            const docKeys = isFreelance
-              ? ["addressProof"]
-              : ["gstCertificate", "addressProof"];
-
-            return (
-              <>
-                <Text style={{ fontWeight: "700", marginBottom: 12 }}>
-                  {isFreelance ? "Address Verification" : "Business & Address Documents"}
-                </Text>
-                {docKeys.map((key) => (
-                  <View key={key} style={{ marginBottom: 16 }}>
-                    <FileUploadField
-                      label={DOCUMENT_LABELS[key] || key}
-                      file={documents?.[key]}
-                      onPick={(f) => isEditMode && setDoc(key, f)}
-                      onRemove={() => isEditMode && setDoc(key, null)}
-                      error={(errors.documents as any)?.[key]?.uri?.message as any}
-                      disabled={!isEditMode}
-                    />
-                  </View>
-                ))}
-              </>
-            );
-          })()}
-        </View>
+export default function KYCTab({ saving }: { saving: ProfileSaving }) {
+  const { colors } = useTheme();
+  const { watch, control } = useFormContext();
+  const docs = watch("documents");
+  const status = String(watch("kycStatus") || "PENDING");
+  const rejection = watch("kycRejectionReason");
+  const freelance = watch("hasRegisteredBusiness") === false;
+  const { additional, keys, count } = kycProgress(docs, freelance);
+  const file = (field: Doc) => (
+    <FileUploadField key={field} label={labels[field]} field={field} uri={docs?.[field]?.uri} saving={saving} />
+  );
+  const title = (value: string) => (
+    <Text variant="titleMedium" style={{ fontWeight: "700", marginTop: 20, marginBottom: 6 }}>{value}</Text>
+  );
+  const number = (name: "aadhaarNumber" | "panNumber") => (
+    <Controller name={name} control={control} render={({ field, fieldState }) => (
+      <View style={{ marginBottom: 8 }}>
+        <TextInput mode="outlined" label={name === "aadhaarNumber" ? "Aadhaar number" : "PAN number"}
+          maxLength={name === "aadhaarNumber" ? 12 : 10}
+          keyboardType={name === "aadhaarNumber" ? "number-pad" : "default"}
+          value={field.value || ""} autoCapitalize="characters" autoCorrect={false}
+          onChangeText={text => field.onChange(name === "aadhaarNumber" ? text.replace(/\D/g, "") : text.toUpperCase())}
+          onBlur={field.onBlur} error={!!fieldState.error} />
+        {!!fieldState.error && <Text style={{ color: colors.error }}>{fieldState.error.message}</Text>}
       </View>
-    </ScrollView>
+    )} />
+  );
+  return (
+    <View>
+      <View style={{ borderRadius: 16, padding: 16, backgroundColor: colors.secondaryContainer }}>
+        <Text variant="titleMedium" style={{ color: colors.onSecondaryContainer, fontWeight: "700" }}>
+          KYC · {status.replace(/_/g, " ")}
+        </Text>
+        {status === "REJECTED" && !!rejection && <Text style={{ color: colors.error, marginTop: 6 }}>{rejection}</Text>}
+        <Text style={{ marginVertical: 10, color: colors.onSecondaryContainer }}>{count} of {keys.length} documents uploaded</Text>
+        <ProgressBar progress={count / keys.length} color={colors.primary} style={{ borderRadius: 4, height: 6 }} />
+      </View>
+      <Text variant="bodyMedium" style={{ color: colors.onSurfaceVariant, marginTop: 12 }}>
+        Keep all four corners visible. Upload a clear photo or PDF up to 10 MB per file.
+      </Text>
+      {title("Aadhaar details")}
+      {number("aadhaarNumber")}
+      {file("aadhaarFront")}
+      {file("aadhaarBack")}
+      {title("PAN details")}
+      {number("panNumber")}
+      {file("panCard")}
+      {title(freelance ? "Address verification" : "Business and address")}
+      {additional.map(file)}
+    </View>
   );
 }

@@ -1,8 +1,6 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Controller, useFormContext } from "react-hook-form";
-import { Platform, TouchableOpacity, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
+import { TouchableOpacity, View } from "react-native";
 import { Menu, Text, TextInput, useTheme } from "react-native-paper";
 
 /* ------------------------------------------
@@ -30,65 +28,16 @@ type Props = {
 export default function BusinessTab({ uiState }: Props) {
   const theme = useTheme();
   const isEditMode = !!uiState?.isEditMode;
-  const isActive = uiState?.activeTab === "business";
-
-  const companyNameRef = useRef<any>(null);
-
   const {
     control,
-    watch,
-    setValue,
     formState: { errors },
   } = useFormContext();
 
   const [menuVisible, setMenuVisible] = useState(false);
   const [menuKey, setMenuKey] = useState(0);
-  const [loadingPincode, setLoadingPincode] = useState(false);
-
-  const pincode = watch("pincode");
-  const businessTypeValue = watch("businessType"); 
-
-  useEffect(() => {
-    if (isEditMode && isActive) {
-      setTimeout(() => companyNameRef.current?.focus?.(), 250);
-    }
-  }, [isEditMode, isActive]);
-
-  // Mock API for pincode → city/state lookup
-  const fetchLocationByPincode = async (pin: string) => {
-    await new Promise((res) => setTimeout(res, 400));
-    const mock: any = {
-      "110001": { city: "New Delhi", state: "Delhi" },
-      "400001": { city: "Mumbai", state: "Maharashtra" },
-      "560001": { city: "Bangalore", state: "Karnataka" },
-    };
-    return (
-      mock[pin] ||
-      (pin.length === 6
-        ? { city: "Unknown City", state: "Unknown State" }
-        : null)
-    );
-  };
-
-  const handlePincodeBlur = async () => {
-    if (!pincode || pincode.length !== 6) return;
-    setLoadingPincode(true);
-    const loc = await fetchLocationByPincode(pincode);
-    setLoadingPincode(false);
-
-    if (loc) {
-      setValue("city", loc.city, { shouldValidate: true });
-      setValue("state", loc.state, { shouldValidate: true });
-    }
-  };
 
   return (
-    <KeyboardAwareScrollView
-      enableOnAndroid={true}
-      extraScrollHeight={Platform.select({ ios: 0, android: 20 })}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingBottom: 50 }}
-    >
+    <View>
       {/* ---------------- HEADER ---------------- */}
       <Text
         variant="headlineSmall"
@@ -110,9 +59,9 @@ export default function BusinessTab({ uiState }: Props) {
         name="companyName"
         render={({ field }) => (
           <TextInput
-            ref={companyNameRef}
+
             label="Registered Company Name"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
             mode="outlined"
@@ -151,7 +100,7 @@ export default function BusinessTab({ uiState }: Props) {
                     <TextInput
                       label="Business Type"
                       mode="outlined"
-                      value={getLabel(field.value)} 
+                      value={getLabel(field.value)}
                       editable={false}
                       left={
                         <TextInput.Icon
@@ -159,7 +108,6 @@ export default function BusinessTab({ uiState }: Props) {
                             BUSINESS_TYPES.find((t) => t.value === field.value)
                               ?.icon || "domain"
                           }
-                          component={MaterialCommunityIcons}
                         />
                       }
                       right={
@@ -176,7 +124,7 @@ export default function BusinessTab({ uiState }: Props) {
                 <Menu.Item
                   key={item.value}
                   onPress={() => {
-                    field.onChange(item.value); 
+                    field.onChange(item.value);
                     setMenuVisible(false);
                     setMenuKey((k) => k + 1);
                   }}
@@ -204,8 +152,8 @@ export default function BusinessTab({ uiState }: Props) {
         render={({ field }) => (
           <TextInput
             label="CIN Number (Required for Pvt Ltd, Public Ltd, LLP)"
-            value={field.value}
-            onChangeText={field.onChange}
+            value={field.value || ""}
+            onChangeText={text => field.onChange(text.toUpperCase())}
             onBlur={field.onBlur}
             autoCapitalize="characters"
             mode="outlined"
@@ -263,8 +211,8 @@ export default function BusinessTab({ uiState }: Props) {
             render={({ field }) => (
               <TextInput
                 label="PAN Number"
-                value={field.value}
-                onChangeText={field.onChange}
+                value={field.value || ""}
+                onChangeText={text => field.onChange(text.toUpperCase())}
                 onBlur={field.onBlur}
                 autoCapitalize="characters"
                 mode="outlined"
@@ -297,8 +245,8 @@ export default function BusinessTab({ uiState }: Props) {
             render={({ field }) => (
               <TextInput
                 label="TAN Number"
-                value={field.value}
-                onChangeText={field.onChange}
+                value={field.value || ""}
+                onChangeText={text => field.onChange(text.toUpperCase())}
                 onBlur={field.onBlur}
                 autoCapitalize="characters"
                 mode="outlined"
@@ -328,16 +276,12 @@ export default function BusinessTab({ uiState }: Props) {
             render={({ field }) => (
               <TextInput
                 label="Pincode"
-                value={field.value}
+                value={field.value || ""}
                 onChangeText={field.onChange}
-                onBlur={() => {
-                  field.onBlur();
-                  if (isEditMode) handlePincodeBlur();
-                }}
+                onBlur={field.onBlur}
                 mode="outlined"
                 keyboardType="number-pad"
                 maxLength={6}
-                loading={loadingPincode}
                 editable={isEditMode}
                 style={{ marginBottom: 4 }}
               />
@@ -367,10 +311,10 @@ export default function BusinessTab({ uiState }: Props) {
             render={({ field }) => (
               <TextInput
                 label="City"
-                value={field.value}
+                value={field.value || ""}
                 onChangeText={field.onChange}
                 onBlur={field.onBlur}
-                editable={isEditMode && !loadingPincode}
+                editable={isEditMode}
                 mode="outlined"
                 style={{ marginBottom: 4 }}
               />
@@ -397,10 +341,10 @@ export default function BusinessTab({ uiState }: Props) {
             render={({ field }) => (
               <TextInput
                 label="State"
-                value={field.value}
+                value={field.value || ""}
                 onChangeText={field.onChange}
                 onBlur={field.onBlur}
-                editable={isEditMode && !loadingPincode}
+                editable={isEditMode}
                 mode="outlined"
                 style={{ marginBottom: 4 }}
               />
@@ -427,7 +371,7 @@ export default function BusinessTab({ uiState }: Props) {
         render={({ field }) => (
           <TextInput
             label="Registered Address"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
             mode="outlined"
@@ -453,7 +397,7 @@ export default function BusinessTab({ uiState }: Props) {
         render={({ field }) => (
           <TextInput
             label="Website URL"
-            value={field.value}
+            value={field.value || ""}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
             mode="outlined"
@@ -470,6 +414,6 @@ export default function BusinessTab({ uiState }: Props) {
           {errors.websiteUrl.message as any}
         </Text>
       )}
-    </KeyboardAwareScrollView>
+    </View>
   );
 }

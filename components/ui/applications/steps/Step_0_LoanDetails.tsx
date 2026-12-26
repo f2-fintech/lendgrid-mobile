@@ -1,3 +1,4 @@
+import { useFieldOutline } from "./useFieldOutline";
 import { useAppConfig } from "@/contexts/ConfigContext";
 import { Feather, FontAwesome5 } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
@@ -180,6 +181,7 @@ export default function Step0LoanDetails({
   disabled,
 }: Props) {
   const theme = useTheme();
+  const { focused, outline, focusProps } = useFieldOutline();
   const { config } = useAppConfig();
   const loanWord = config.isReviewMode ? config.terminology.loanWord : "Loan";
   // Dynamic loan type labels – swap "Loan" with loanWord when in review mode
@@ -261,7 +263,6 @@ export default function Step0LoanDetails({
   const [amountDialogOpen, setAmountDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<string | null>(null);
 
-  const [showInfo, setShowInfo] = useState(true);
 
   // Others provider support
   const [otherProviderText, setOtherProviderText] = useState("");
@@ -546,51 +547,8 @@ export default function Step0LoanDetails({
       style={[{ paddingBottom: keyboardSpace ? keyboardSpace - 40 : 0 }, disabled && { opacity: 0.7 }]}
       pointerEvents={disabled ? "none" : "auto"}
     >
-      {/* Info Card */}
-      {showInfo && (
-        <View
-          style={{
-            backgroundColor: theme.colors.primaryContainer,
-            padding: 14,
-            borderRadius: 16,
-            marginBottom: 24,
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: 10,
-          }}
-        >
-          <Feather
-            name="info"
-            size={18}
-            color={theme.colors.onPrimaryContainer}
-            style={{ marginTop: 2 }}
-          />
-          <Text
-            style={{
-              flex: 1,
-              fontSize: 13,
-              color: theme.colors.onPrimaryContainer,
-              lineHeight: 20,
-            }}
-          >
-            {`Enter ${loanWord.toLowerCase()} details`}, choose {`${loanWord.toLowerCase()}`} type/tenure and providers. You can
-            customize amount per provider.
-          </Text>
-          <TouchableOpacity
-            onPress={() => setShowInfo(false)}
-            activeOpacity={0.7}
-            style={{ padding: 4, borderRadius: 999, marginTop: -2 }}
-          >
-            <Feather
-              name="x"
-              size={18}
-              color={theme.colors.onPrimaryContainer}
-            />
-          </TouchableOpacity>
-        </View>
-      )}
 
-      {/* Loan Amount */}
+      <Text style={{fontWeight:"700",color:theme.colors.primary,marginBottom:12}}>Choose an amount, term and one or more providers.</Text>
       <Text
         style={{
           fontSize: 13,
@@ -603,7 +561,7 @@ export default function Step0LoanDetails({
         style={{
           flexDirection: "row",
           alignItems: "center",
-          borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+          ...outline(focused === "amount", showAmountError),
           paddingHorizontal: 12,
           marginBottom: 8,
         }}
@@ -614,10 +572,10 @@ export default function Step0LoanDetails({
           color={theme.colors.onSurfaceVariant}
         />
         <TextInput
-          value={value.loanAmount}
-          onChangeText={setLoanAmount}
-          onBlur={() => setTouched((t) => ({ ...t, amount: true }))}
-          placeholder={`Base ${loanWord.toLowerCase()} amount (e.g. 500000)`}
+          value={/^\d+$/.test(value.loanAmount) ? Number(value.loanAmount).toLocaleString("en-IN") : value.loanAmount}
+          onChangeText={t => setLoanAmount(t.replace(/,/g, ""))}
+          {...focusProps("amount", () => setTouched((t) => ({ ...t, amount: true })))}
+          placeholder={`Base ${loanWord.toLowerCase()} amount (e.g. 5,00,000)`}
           placeholderTextColor={theme.colors.onSurfaceVariant}
           keyboardType="numeric"
           style={{
@@ -649,7 +607,7 @@ export default function Step0LoanDetails({
         activeOpacity={0.8}
         style={{
           padding: 14,
-          borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+          ...outline(loanTypeModalOpen, showLoanTypeError),
           flexDirection: "row",
           alignItems: "center",
           marginBottom: 8,
@@ -702,7 +660,7 @@ export default function Step0LoanDetails({
             activeOpacity={0.8}
             style={{
               padding: 14,
-              borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+              ...outline(businessEntityModalOpen, showBusinessEntityError),
               flexDirection: "row",
               alignItems: "center",
               marginBottom: 8,
@@ -757,7 +715,7 @@ export default function Step0LoanDetails({
             activeOpacity={0.8}
             style={{
               padding: 14,
-              borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+              ...outline(professionalTypeModalOpen, showProfessionalTypeError),
               flexDirection: "row",
               alignItems: "center",
               marginBottom: 8,
@@ -870,7 +828,7 @@ export default function Step0LoanDetails({
         disabled={!value.loanCategory}
         style={{
           padding: 14,
-          borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+          ...outline(tenureModalOpen, showTenureError),
           flexDirection: "row",
           alignItems: "center",
           opacity: value.loanCategory ? 1 : 0.5,
@@ -933,6 +891,7 @@ export default function Step0LoanDetails({
               }}
             >
               {/* Card Header: Loan Record #1, and Remove button if length > 1 */}
+              {(loan.hasRunningLoans === "yes" || value.existingLoans.length > 1) && (
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
                 <View style={{ backgroundColor: theme.colors.primaryContainer, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 }}>
                   <Text style={{ color: theme.colors.onPrimaryContainer, fontWeight: "600", fontSize: 12 }}>
@@ -948,6 +907,7 @@ export default function Step0LoanDetails({
                   </TouchableOpacity>
                 )}
               </View>
+              )}
 
               {/* Has Running Loans Dropdown */}
               <Text style={{ fontSize: 13, fontWeight: "600", color: theme.colors.onSurface, marginBottom: 8 }}>{config.isReviewMode ? `Running Customer ${loanWord}s*` : `Running Customer ${loanWord}s*`}</Text>
@@ -959,7 +919,7 @@ export default function Step0LoanDetails({
                 activeOpacity={0.8}
                 style={{
                   padding: 14,
-                  borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+                  ...outline(runningLoanModalOpen && activeExistingLoanIndex === index, showHasRunningLoansError),
                   flexDirection: "row",
                   alignItems: "center",
                   marginBottom: 8,
@@ -998,7 +958,7 @@ export default function Step0LoanDetails({
                     activeOpacity={0.8}
                     style={{
                       padding: 14,
-                      borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+                      ...outline(whichLoanModalOpen && activeExistingLoanIndex === index, showWhichLoanError),
                       flexDirection: "row",
                       alignItems: "center",
                       marginBottom: 8,
@@ -1027,7 +987,7 @@ export default function Step0LoanDetails({
                   <View style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+                    ...outline(focused === loanErrPrefix + ".loanAmount", showLoanAmountError),
                     paddingHorizontal: 12,
                     marginBottom: 8,
                   }}>
@@ -1035,7 +995,7 @@ export default function Step0LoanDetails({
                     <TextInput
                       value={loan.loanAmount || ""}
                       onChangeText={(amt) => updateLoanRecordField(index, "loanAmount", amt)}
-                      onBlur={() => setTouched((t) => ({ ...t, [`${loanErrPrefix}.loanAmount`]: true }))}
+                      {...focusProps(loanErrPrefix + ".loanAmount", () => setTouched((t) => ({ ...t, [`${loanErrPrefix}.loanAmount`]: true })))}
                       placeholder={`Enter running ${loanWord.toLowerCase()} amount`}
                       placeholderTextColor={theme.colors.onSurfaceVariant}
                       keyboardType="numeric"
@@ -1061,7 +1021,7 @@ export default function Step0LoanDetails({
                   <View style={{
                     flexDirection: "row",
                     alignItems: "center",
-                    borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+                    ...outline(focused === loanErrPrefix + ".runningEmi", showRunningEmiError),
                     paddingHorizontal: 12,
                     marginBottom: 8,
                   }}>
@@ -1069,7 +1029,7 @@ export default function Step0LoanDetails({
                     <TextInput
                       value={loan.runningEmi || ""}
                       onChangeText={(emi) => updateLoanRecordField(index, "runningEmi", emi)}
-                      onBlur={() => setTouched((t) => ({ ...t, [`${loanErrPrefix}.runningEmi`]: true }))}
+                      {...focusProps(loanErrPrefix + ".runningEmi", () => setTouched((t) => ({ ...t, [`${loanErrPrefix}.runningEmi`]: true })))}
                       placeholder="Enter running EMI"
                       placeholderTextColor={theme.colors.onSurfaceVariant}
                       keyboardType="numeric"
@@ -1135,7 +1095,7 @@ export default function Step0LoanDetails({
         activeOpacity={0.8}
         style={{
           padding: 14,
-          borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+          ...outline(caseTypeModalOpen, showCaseTypeError),
           flexDirection: "row",
           alignItems: "center",
           marginBottom: 8,
@@ -1193,7 +1153,7 @@ export default function Step0LoanDetails({
         activeOpacity={0.8}
         style={{
           padding: 14,
-          borderRadius: 16, backgroundColor: theme.colors.surfaceVariant,
+          ...outline(leadTypeModalOpen, showLeadTypeError),
           flexDirection: "row",
           alignItems: "center",
           marginBottom: 8,
@@ -1491,11 +1451,8 @@ export default function Step0LoanDetails({
               marginTop: 10,
               flexDirection: "row",
               alignItems: "center",
-              borderWidth: 1,
-              borderColor: theme.colors.outline,
-              borderRadius: 12,
+              ...outline(focused === "otherProvider"),
               paddingHorizontal: 12,
-              backgroundColor: theme.colors.surfaceVariant,
             }}
           >
             <Feather
@@ -1506,7 +1463,7 @@ export default function Step0LoanDetails({
             <TextInput
               value={otherProviderText}
               onChangeText={setOtherProviderText}
-              onBlur={() => setTouched((t) => ({ ...t, otherProvider: true }))}
+              {...focusProps("otherProvider", () => setTouched((t) => ({ ...t, otherProvider: true })))}
               placeholder="Type provider name"
               placeholderTextColor={theme.colors.onSurfaceVariant}
               style={{
@@ -1942,9 +1899,7 @@ export default function Step0LoanDetails({
                 marginTop: 14,
                 flexDirection: "row",
                 alignItems: "center",
-                borderWidth: 1,
-                borderColor: theme.colors.outline,
-                borderRadius: 12,
+                ...outline(focused === "providerAmounts"),
                 paddingHorizontal: 12,
               }}
             >
@@ -1963,9 +1918,8 @@ export default function Step0LoanDetails({
                   if (!editingProvider) return;
                   updateProviderAmount(editingProvider, v);
                 }}
-                onBlur={() =>
-                  setTouched((t) => ({ ...t, providerAmounts: true }))
-                }
+                {...focusProps("providerAmounts", () =>
+                  setTouched((t) => ({ ...t, providerAmounts: true })))}
                 keyboardType="numeric"
                 placeholder="Enter amount"
                 placeholderTextColor={theme.colors.onSurfaceVariant}

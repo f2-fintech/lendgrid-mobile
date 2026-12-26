@@ -1,3 +1,6 @@
+import { useAppConfig } from "@/contexts/ConfigContext";
+import { startMobileSession } from "@/apis/config/mobileSession";
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -30,6 +33,12 @@ const isOmsOrEmployeeCode = (code: string) =>
   /^(OMS-|F2-|F3-|INT-|F0\d+)/i.test(code.trim());
 
 export default function SignUp() {
+  const { refreshConfig } = useAppConfig();
+  const pageRefresh = usePageRefresh(() => {
+    setCaptchaToken(null);
+    setCaptchaRefreshKey(k => k + 1);
+    return refreshConfig();
+  });
   const router = useRouter();
   const params = useLocalSearchParams<{
     ref?: string | string[];
@@ -120,6 +129,11 @@ export default function SignUp() {
         referralTypeFromParams === "member" || 
         (Boolean(parentCompanyNameFromParams) && referralTypeFromParams !== "partner")
       );
+      AsyncStorage.multiSet([
+        ["referralCode", referralCodeFromParams],
+        ["referralType", referralTypeFromParams || ""],
+        ["parentCompanyName", parentCompanyNameFromParams || ""],
+      ]).catch(() => {});
       setFormData((prev) => ({
         ...prev,
         fullName: prev.fullName || nameParam,
@@ -196,11 +210,16 @@ export default function SignUp() {
   };
 
   const handleSubmit = async () => {
+    if (isMemberInvite && !activeRef) {
+      showError("Team invite link is missing the referral code. Please ask your admin to share the link again.");
+      return;
+    }
+
     // For Member Invite, Freelancer, or Apple/Google signup, auto-fill company name to bypass requirement
     const dataToValidate = { ...formData };
     if (isMemberInvite) {
       dataToValidate.role = "AGGREGATOR_MEMBER";
-      dataToValidate.companyName = dataToValidate.parentCompanyName || "Partner Company";
+      dataToValidate.companyName = activeParentCompany || dataToValidate.parentCompanyName || "Partner Company";
     } else if (dataToValidate.hasRegisteredBusiness === false) {
       dataToValidate.companyName = dataToValidate.fullName || "User";
     } else if (isGoogleSignup && !dataToValidate.referralCode && (!dataToValidate.companyName || dataToValidate.companyName.trim() === "")) {
@@ -259,6 +278,13 @@ export default function SignUp() {
         return;
       }
 
+      // Clear pending referral storage once registration succeeds so future signups don't inherit stale codes
+      await AsyncStorage.multiRemove([
+        "referralCode",
+        "referralType",
+        "parentCompanyName",
+      ]).catch(() => {});
+
       const companyId = response.companyId;
 
       if (!isMemberInvite && !companyId) {
@@ -310,7 +336,7 @@ export default function SignUp() {
 
       const token = loginResponse?.access_token;
       if (token) {
-        await AsyncStorage.setItem("token", token);
+        await startMobileSession(token, loginResponse.refresh_token, "partner");
         setGraphqlAuthToken(token);
 
         const decoded = decodeJwt(token);
@@ -430,7 +456,7 @@ export default function SignUp() {
         </Text>
       </TouchableOpacity>
 
-      <KeyboardAwareScrollView
+      <KeyboardAwareScrollView refreshControl={pageRefresh}
         ref={scrollRef}
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: 80 }}
@@ -516,17 +542,33 @@ export default function SignUp() {
                 <Ionicons name="people" size={20} color="#6366F1" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text
-                  style={{
-                    color: "#6366F1",
-                    fontSize: 11,
-                    fontWeight: "800",
-                    letterSpacing: 0.8,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  Team Member Invitation
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+                  <Text
+                    style={{
+                      color: "#6366F1",
+                      fontSize: 11,
+                      fontWeight: "800",
+                      letterSpacing: 0.8,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    Team Member Invitation
+                  </Text>
+                  {Boolean(activeRef) && (
+                    <View
+                      style={{
+                        backgroundColor: isDark ? "rgba(99,102,241,0.25)" : "#E0E7FF",
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
+                        borderRadius: 10,
+                      }}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: "700", color: "#6366F1" }}>
+                        Code: {activeRef.toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                </View>
                 <Text
                   style={{
                     color: isDark ? "#E2E8F0" : "#1E293B",
@@ -808,11 +850,11 @@ export default function SignUp() {
             {/* 3. Referral Code - Visible for independent channel partners */}
             {!isMemberInvite && (
               <View style={{ marginBottom: 16 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", rowGap: 4, marginBottom: 6 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                     <Ionicons name="pricetag-outline" size={14} color={BRAND} />
                     <Text style={{ fontSize: 12, fontWeight: "600", color: labelText, letterSpacing: 0.6, textTransform: "uppercase" }}>
-                      Referral Code <Text style={{ color: "#6366F1", fontWeight: "700" }}>*</Text>
+                      Referral Code (optional)
                     </Text>
                   </View>
                   {isReferralSignup && (
@@ -838,7 +880,7 @@ export default function SignUp() {
                   <Text style={styles.errorText}>{errors.referralCode}</Text>
                 ) : null}
                 <Text style={{ fontSize: 11, color: placeholderText, marginTop: 4 }}>
-                  Enter a referral code from a Channel Partner, OMS Staff, or Employee Code.
+                  If you have a partner, OMS staff or employee code, enter it here.
                 </Text>
               </View>
             )}

@@ -125,8 +125,8 @@ export default function Step3IdProof({
             onPress={() => handlePickFile(field)}
             style={{
               flex: 1,
-              height: 120,
-              borderWidth: 2,
+              height: 88,
+              borderWidth: 1,
               borderStyle: "dashed",
               borderColor: theme.colors.primary,
               borderRadius: 16,
@@ -159,8 +159,8 @@ export default function Step3IdProof({
               onPress={() => handleTakePhoto(field)}
               style={{
                 width: 100,
-                height: 120,
-                borderWidth: 2,
+                height: 88,
+                borderWidth: 1,
                 borderStyle: "dashed",
                 borderColor: theme.colors.primary,
                 borderRadius: 16,
@@ -341,7 +341,7 @@ export default function Step3IdProof({
 
   return (
     <View>
-      {/* Aadhaar Section */}
+      <Text style={{color:theme.colors.onSurfaceVariant,lineHeight:20,marginBottom:16}}>Choose an image or PDF for each side. Check the preview before uploading.</Text>
       <View style={{ marginBottom: 24 }}>
         <Text
           style={{

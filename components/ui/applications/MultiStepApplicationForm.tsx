@@ -1,3 +1,5 @@
+import { sessionGeneration } from "@/apis/config/mobileSession";
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { coreApi, restApi } from "@/apis/config/axiosConfig";
 import {
     generateApplicationNumber,
@@ -23,7 +25,9 @@ import {
 import { useTheme } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import HorizontalStepper, { StepConfig } from "./Verticalstepper";
+import { Journey, Review } from "./ApplicationJourney";
+import { Alert, Keyboard } from "react-native";
+import type { StepConfig } from "./Verticalstepper";
 import { useAppConfig } from "@/contexts/ConfigContext";
 import { Feather } from "@expo/vector-icons";
 import Step0LoanDetails, { ExistingLoan, Step0Values } from "./steps/Step_0_LoanDetails";
@@ -36,6 +40,24 @@ import Step3IdProof, { Step3Values } from "./steps/Step_3_IdProof";
 import Step4AdditionalDetails, {
     Step4Values,
 } from "./steps/Step_4_AdditionalDetails";
+
+type Draft = {
+  scope: string;
+  step0: Step0Values;
+  step1: Step1Values;
+  step2: Step2Value;
+  step3: Step3Values;
+  step4: Step4Values;
+  customerId: string | null;
+  skipped: Record<number, boolean>;
+};
+// Keep sensitive files and identity details out of persisted storage.
+let draft: Draft | undefined;
+let expires: ReturnType<typeof setTimeout> | undefined;
+function clearDraft() {
+  draft = undefined;
+  if (expires) clearTimeout(expires);
+}
 
 type Props = {
   onClose: () => void;
@@ -63,10 +85,10 @@ const STEPS: StepConfig[] = [
     iconLib: "fa5",
     icon: "rupee-sign",
   },
-  { id: "basic-details", title: "Basic Info", icon: "user" },
-  { id: "statement", title: "Statement", icon: "file-text" },
+  { id: "basic-details", title: "Customer details", icon: "user" },
+  { id: "statement", title: "Supporting documents", icon: "file-text" },
   { id: "proof", title: "ID Proof", icon: "credit-card" },
-  { id: "additional", title: "Additional", icon: "edit-3" },
+  { id: "additional", title: "Financial details", icon: "edit-3" },
 ];
 
 const decodeJwt = (token: string | null) => {
@@ -225,11 +247,16 @@ export default function MultiStepApplicationForm({
   const [originalProvider, setOriginalProvider] = useState<string>("");
   const [step, setStep] = useState(0);
   const [skipped, setSkipped] = useState<Record<number, boolean>>({});
+  const pageRefresh = usePageRefresh();
   const formScrollRef = useRef<ScrollView>(null);
   const queryClient = useQueryClient();
 
   // Server-like state
   const [customerId, setCustomerId] = useState<string | null>(initialCustomerId);
+  const [existingCustomerInfo, setExistingCustomerInfo] = useState<{
+    id: string;
+    name?: string;
+  } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFetchingCustomer, setIsFetchingCustomer] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -428,7 +455,12 @@ export default function MultiStepApplicationForm({
     personDetails: [],
   });
 
+  const restored = useRef(false);
   useEffect(() => {
+    if (restored.current) {
+      restored.current = false;
+      return;
+    }
     if (editMode) return;
     setStep2({
       files: [],
@@ -457,7 +489,7 @@ export default function MultiStepApplicationForm({
       const loadCustomerData = async () => {
         setIsFetchingCustomer(true);
         try {
-          const res = await fetchCustomerFullDetails(initialCustomerId);
+          const res = await fetchCustomerFullDetails(initialCustomerId, initialApplicationId);
           console.log("[MultiStepApplicationForm] fetchCustomerFullDetails response:", res);
           const data = res?.data;
           console.log("[MultiStepApplicationForm] customer data:", data);
@@ -494,6 +526,7 @@ export default function MultiStepApplicationForm({
               co_applicant_mother_name: data.info?.co_applicant_mother_name || "",
             }));
             
+            let latestAppIdForDocs: string | null = initialApplicationId ? String(initialApplicationId) : null;
             // Populate step 0 and step 4 from the latest application
             if (data.applications && data.applications.length > 0) {
               const sortedApps = data.applications.sort(
@@ -545,6 +578,7 @@ export default function MultiStepApplicationForm({
               setEditingApplicationId(
                 latestApp.id ? String(latestApp.id) : (initialApplicationId ? String(initialApplicationId) : null),
               );
+              latestAppIdForDocs = latestApp.id ? String(latestApp.id) : latestAppIdForDocs;
               setOriginalProvider(providersList[0] || "");
               if (latestApp.application_no) {
                 setApplicationNo(String(latestApp.application_no));
@@ -573,6 +607,11 @@ export default function MultiStepApplicationForm({
               }));
             }
             if (data.customerDocuments && data.customerDocuments.length > 0) {
+              const appScopedDocs = latestAppIdForDocs
+                ? data.customerDocuments.filter(
+                    (d: any) => Number(d.customer_application_id) === Number(latestAppIdForDocs),
+                  )
+                : data.customerDocuments;
               const reverseDocTypeMap: Record<string, string> = {
                 "form 16": "form16",
                 "itr": "itr",
@@ -636,7 +675,7 @@ export default function MultiStepApplicationForm({
               };
 
               const findDoc = (typeNames: string[]) => 
-                data.customerDocuments.find((d: any) => typeNames.includes(String(d.type).toLowerCase()));
+                appScopedDocs.find((d: any) => typeNames.includes(String(d.type).toLowerCase()));
 
               const aadharFront = findDoc(['aadhaar front', 'aadhar front']);
               const aadharBack = findDoc(['aadhaar back', 'aadhar back']);
@@ -653,7 +692,7 @@ export default function MultiStepApplicationForm({
 
               const step3Types = ['aadhaar front', 'aadhar front', 'aadhaar back', 'aadhar back', 'pancard', 'pan card', 'photo', 'profile photo', 'certificate'];
               
-              const step2Files = data.customerDocuments
+              const step2Files = appScopedDocs
                 .filter((d: any) => !step3Types.includes(String(d.type).toLowerCase()))
                 .map((s: any) => {
                   const typeKey = String(s.type).toLowerCase();
@@ -672,7 +711,7 @@ export default function MultiStepApplicationForm({
                  }));
               }
 
-              const certificates = data.customerDocuments
+              const certificates = appScopedDocs
                 .filter((d: any) => String(d.type).toLowerCase() === 'certificate')
                 .map((s: any) => ({
                   uri: s.document_url,
@@ -793,11 +832,18 @@ export default function MultiStepApplicationForm({
   // -----------------------------
   // VALIDITY FLAGS
   // -----------------------------
+  const [customerFieldsValid, setCustomerFieldsValid] = useState(false);
   const [step0Valid, setStep0Valid] = useState(false);
   const [step4Valid, setStep4Valid] = useState(false);
 
   const isStep2Skipped = !!skipped[2];
 
+  const basicError =
+    !/^\d{6}$/.test(step1.pincode) && step1.city
+      ? "Enter a six-digit PIN code"
+      : !step1.consent_tc
+        ? "Review the privacy policy"
+        : "";
   const step1Valid = useMemo(() => {
     const isTitleOk = normalizeString(step1.title).length > 0;
     const isNameOk = normalizeString(step1.name).length >= 2;
@@ -807,8 +853,7 @@ export default function MultiStepApplicationForm({
     const pan = normalizeString(step1.pan);
     const isPanOk = pan.length === 10;
 
-    const isParentsOk =
-      normalizeString(step1.mother_name).length > 0;
+    const isParentsOk = normalizeString(step1.mother_name).length > 0;
 
     const isAddressOk =
       normalizeString(step1.current_address).length > 0 &&
@@ -816,14 +861,15 @@ export default function MultiStepApplicationForm({
       normalizeString(step1.working_address).length > 0;
 
     const isCityStateOk =
-      normalizeString(step1.city).length > 0 &&
-      normalizeString(step1.state).length > 0;
+      normalizeString(step1.city).length > 0 && normalizeString(step1.state).length > 0;
 
     const isEmploymentOk = normalizeString(step1.employment_type).length > 0;
     const isDobOk = !!step1.dob;
     const isConsentOk = !!step1.consent_tc;
 
     return (
+      /^\d{6}$/.test(step1.pincode) &&
+      customerFieldsValid &&
       isTitleOk &&
       isNameOk &&
       isEmailOk &&
@@ -836,7 +882,7 @@ export default function MultiStepApplicationForm({
       isDobOk &&
       isConsentOk
     );
-  }, [step1]);
+  }, [step1, customerFieldsValid]);
 
   const isLocalPendingFile = (file?: PickedFile | null) =>
     !!file?.uri && !file.uri.startsWith("http") && !file.uploaded;
@@ -865,9 +911,8 @@ export default function MultiStepApplicationForm({
     (step === 3 && step3HasPendingDocs) ||
     (step === 4 && step4HasPendingDocs);
 
-  const step2EffectiveValid =
-    isStep2Skipped || (step2HasAtLeastOneDoc && !step2HasPendingDocs);
-  const step3EffectiveValid = !step3HasPendingDocs;
+  const step2EffectiveValid = !step2HasPendingDocs && (isStep2Skipped || step2HasAtLeastOneDoc);
+  const step3EffectiveValid = !step3HasPendingDocs && (step3HasAnyDoc || !!skipped[3]);
 
   useEffect(() => {
     if (skipped[2] && step2.files.length > 0) {
@@ -938,10 +983,15 @@ export default function MultiStepApplicationForm({
   // -----------------------------
   // NAV ACTIONS
   // -----------------------------
-  const next = () => {
+  const next = async () => {
     if (canGoNext) {
       if (step === 1 && step1Valid && !customerId) {
-        void createCustomerEarly();
+        setCreating(true);
+        try {
+          setCustomerFailed(!(await createCustomerEarly()));
+        } finally {
+          setCreating(false);
+        }
       }
       setStep((s0) => Math.min(STEPS.length - 1, s0 + 1));
     }
@@ -1099,11 +1149,19 @@ export default function MultiStepApplicationForm({
       if (!newCustomerId) throw new Error("CustomerId not returned");
 
       setCustomerId(String(newCustomerId));
+      if (res?.data?.data?.isExisting) {
+        setExistingCustomerInfo({
+          id: String(newCustomerId),
+          name: res?.data?.data?.name || `${step1.title} ${step1.name}`.trim(),
+        });
+      } else {
+        setExistingCustomerInfo(null);
+      }
 
       console.log("✅ Early customer created:", newCustomerId);
       return String(newCustomerId);
     } catch (err) {
-      console.error("❌ Early customer creation failed:", err);
+      console.warn("Customer save failed. The form remains available for retry.");
     }
   }, [
     step1,
@@ -1132,6 +1190,15 @@ export default function MultiStepApplicationForm({
   // ==========================================
   // STATE & REFS
   // ==========================================
+  const canLinkDocumentsImmediately = useMemo(() => {
+    if (!editMode || !editingApplicationId) return false;
+    const activeProviders = step0.providerAmounts?.length
+      ? step0.providerAmounts.map((p) => p.provider)
+      : (step0.selectedProviders || []).filter((p) => p && p !== "Others");
+    if (!originalProvider || activeProviders.length !== 1) return false;
+    return activeProviders[0].trim().toLowerCase() === originalProvider.trim().toLowerCase();
+  }, [editMode, editingApplicationId, originalProvider, step0.providerAmounts, step0.selectedProviders]);
+
   const uploadFileInstantly = useCallback(
     async (file: PickedFile, docType: string) => {
       if (!file?.uri) return;
@@ -1147,26 +1214,29 @@ export default function MultiStepApplicationForm({
           docType === "bank statement" && step2.bankingPassword
             ? `${url}#pwd=${encodeURIComponent(step2.bankingPassword)}`
             : url;
-        await createDocument(
-          {
-            customer_id: customerId,
-            document_url: finalUrl,
-            type: docType,
-          },
-          {
-            headers: {
-              ...((await getCompanyId())
-                ? { companyid: await getCompanyId() }
-                : {}),
+        if (canLinkDocumentsImmediately && editingApplicationId) {
+          await createDocument(
+            {
+              customer_id: customerId,
+              customer_application_id: Number(editingApplicationId),
+              document_url: finalUrl,
+              type: docType,
             },
-          },
-        );
+            {
+              headers: {
+                ...((await getCompanyId())
+                  ? { companyid: await getCompanyId() }
+                  : {}),
+              },
+            },
+          );
+        }
         if (file.fieldKey) {
           setStep2((prev) => ({
             ...prev,
             files: prev.files.map((item) =>
-              item.fieldKey === file.fieldKey
-                ? { ...item, uploaded: true }
+              item.fieldKey === file.fieldKey && item.uri === file.uri
+                ? { ...item, uri: finalUrl, uploaded: true }
                 : item,
             ),
           }));
@@ -1176,7 +1246,7 @@ export default function MultiStepApplicationForm({
         console.error(`❌ Instant upload failed for ${docType}:`, err);
       }
     },
-    [customerId, step2.bankingPassword],
+    [customerId, step2.bankingPassword, canLinkDocumentsImmediately, editingApplicationId],
   );
 
   const buildRequestConfig = useCallback(async () => {
@@ -1199,27 +1269,40 @@ export default function MultiStepApplicationForm({
       docType: string,
       activeCustomerId: string,
       requestConfig: any,
-    ) => {
-      const url = await uploadToS3(file, `document/${file.name || docType}`);
+      targetApplicationId?: string | number | null,
+    ): Promise<string> => {
+      const url = file.uri?.startsWith("http")
+        ? file.uri
+        : await uploadToS3(file, `document/${file.name || docType}`);
       const finalUrl =
-        docType === "bank statement" && step2.bankingPassword
+        docType === "bank statement" && step2.bankingPassword && !url.includes("#pwd=")
           ? `${url}#pwd=${encodeURIComponent(step2.bankingPassword)}`
           : url;
 
-      const companyIdHeader = requestConfig?.headers?.companyid;
-      await createDocument(
-        {
-          customer_id: activeCustomerId,
-          document_url: finalUrl,
-          type: docType,
-          document_name: file.name || docType,
-          name: file.name || docType,
-          ...(companyIdHeader ? { company_id: Number(companyIdHeader) } : {}),
-        },
-        requestConfig,
-      );
+      const resolvedAppId =
+        targetApplicationId ?? (canLinkDocumentsImmediately ? editingApplicationId : null);
+
+      if (resolvedAppId) {
+        const companyIdHeader = requestConfig?.headers?.companyid;
+        await createDocument(
+          {
+            customer_id: activeCustomerId,
+            customer_application_id: Number(resolvedAppId),
+            document_url: finalUrl,
+            type: docType,
+            document_name: file.name || docType,
+            name: file.name || docType,
+            ...(docType === "bank statement" && step2.bankingPassword
+              ? { pdf_password: step2.bankingPassword }
+              : {}),
+            ...(companyIdHeader ? { company_id: Number(companyIdHeader) } : {}),
+          },
+          requestConfig,
+        );
+      }
+      return finalUrl;
     },
-    [step2.bankingPassword],
+    [step2.bankingPassword, canLinkDocumentsImmediately, editingApplicationId],
   );
 
   const getStep2DocumentType = (file: PickedFile) => {
@@ -1304,20 +1387,19 @@ export default function MultiStepApplicationForm({
       if (step === 2) {
         const pendingFiles = step2.files.filter(isLocalPendingFile);
         for (const file of pendingFiles) {
-          await uploadDocumentFile(
+          const finalUrl = await uploadDocumentFile(
             file,
             getStep2DocumentType(file),
             activeCustomerId,
             requestConfig,
           );
+          setStep2((prev) => ({
+            ...prev,
+            files: prev.files.map((item) =>
+              item === file ? { ...item, uri: finalUrl, uploaded: true } : item,
+            ),
+          }));
         }
-
-        setStep2((prev) => ({
-          ...prev,
-          files: prev.files.map((file) =>
-            isLocalPendingFile(file) ? { ...file, uploaded: true } : file,
-          ),
-        }));
       }
 
       if (step === 3) {
@@ -1331,45 +1413,41 @@ export default function MultiStepApplicationForm({
         for (const [key, docType] of step3Entries) {
           const file = step3[key];
           if (isLocalPendingFile(file)) {
-            await uploadDocumentFile(
+            const finalUrl = await uploadDocumentFile(
               file as PickedFile,
               docType,
               activeCustomerId,
               requestConfig,
             );
+            setStep3((prev) =>
+              prev[key] === file
+                ? { ...prev, [key]: { ...file, uri: finalUrl, uploaded: true } }
+                : prev,
+            );
           }
         }
-
-        setStep3((prev) => ({
-          aadharFront: isLocalPendingFile(prev.aadharFront)
-            ? { ...prev.aadharFront!, uploaded: true }
-            : prev.aadharFront,
-          aadharBack: isLocalPendingFile(prev.aadharBack)
-            ? { ...prev.aadharBack!, uploaded: true }
-            : prev.aadharBack,
-          pancard: isLocalPendingFile(prev.pancard)
-            ? { ...prev.pancard!, uploaded: true }
-            : prev.pancard,
-          passportPhoto: isLocalPendingFile(prev.passportPhoto)
-            ? { ...prev.passportPhoto!, uploaded: true }
-            : prev.passportPhoto,
-        }));
       }
 
       if (step === 4) {
         const pendingFiles = (step4.certificates || []).filter(isLocalPendingFile);
+        const uploadedUrlMap = new Map<PickedFile, string>();
         for (const file of pendingFiles) {
-          await uploadDocumentFile(
+          const finalUrl = await uploadDocumentFile(
             file,
             "certificate",
             activeCustomerId,
             requestConfig,
           );
+          uploadedUrlMap.set(file, finalUrl);
         }
 
         setStep4((prev) => ({
           ...prev,
-          certificates: (prev.certificates || []).map((file: any) => isLocalPendingFile(file) ? { ...file, uploaded: true } : file),
+          certificates: (prev.certificates || []).map((file: any) =>
+            uploadedUrlMap.has(file)
+              ? { ...file, uri: uploadedUrlMap.get(file), uploaded: true }
+              : file,
+          ),
         }));
       }
 
@@ -1414,7 +1492,7 @@ export default function MultiStepApplicationForm({
       file: PickedFile | null | undefined,
       docType: string,
       fileKey: string,
-      markUploaded: () => void,
+      markUploaded: (s3Url: string) => void,
     ) => {
       if (!isLocalPendingFile(file) || isUploading) {
         return;
@@ -1433,13 +1511,13 @@ export default function MultiStepApplicationForm({
         }
 
         const requestConfig = await buildRequestConfig();
-        await uploadDocumentFile(
+        const finalUrl = await uploadDocumentFile(
           file as PickedFile,
           docType,
           activeCustomerId,
           requestConfig,
         );
-        markUploaded();
+        markUploaded(finalUrl);
 
         setSubmitStatus((prev) => ({
           ...prev,
@@ -1476,13 +1554,13 @@ export default function MultiStepApplicationForm({
 
   const uploadStep2File = useCallback(
     (file: PickedFile) => {
-      const fileKey = file.fieldKey || file.uri;
-      uploadSingleDocument(file, getStep2DocumentType(file), fileKey, () => {
+      const fileKey = file.uri;
+      uploadSingleDocument(file, getStep2DocumentType(file), fileKey, (s3Url) => {
         setStep2((prev) => ({
           ...prev,
           files: prev.files.map((item) =>
-            item.fieldKey === file.fieldKey || item.uri === file.uri
-              ? { ...item, uploaded: true }
+            item.fieldKey === file.fieldKey && item.uri === file.uri
+              ? { ...item, uri: s3Url, uploaded: true }
               : item,
           ),
         }));
@@ -1501,11 +1579,11 @@ export default function MultiStepApplicationForm({
         passportPhoto: "photo",
       };
 
-      uploadSingleDocument(file, docTypeMap[field], field, () => {
+      uploadSingleDocument(file, docTypeMap[field], field, (s3Url) => {
         setStep3((prev) => ({
           ...prev,
           [field]: prev[field]
-            ? { ...prev[field]!, uploaded: true }
+            ? { ...prev[field]!, uri: s3Url, uploaded: true }
             : prev[field],
         }));
       });
@@ -1615,6 +1693,16 @@ export default function MultiStepApplicationForm({
         if (!newCustomerId) throw new Error("CustomerId not returned");
 
         setCustomerId(String(newCustomerId));
+        if (customerRes?.data?.data?.isExisting) {
+          setExistingCustomerInfo({
+            id: String(newCustomerId),
+            name:
+              customerRes?.data?.data?.name ||
+              `${step1.title} ${step1.name}`.trim(),
+          });
+        } else {
+          setExistingCustomerInfo(null);
+        }
       } else {
         setStage("Updating customer profile");
         await updateCustomer(
@@ -1667,41 +1755,27 @@ export default function MultiStepApplicationForm({
         requestConfig,
       );
 
-      const pendingStep2Files = (step2.files || []).filter(
-        (file) => file.uri && !file.uri.startsWith("http") && !file.uploaded,
-      );
-
-      if (pendingStep2Files.length > 0) {
+      // 3) Ensure all pending local documents are uploaded to S3 once (DB rows are linked per applicationId below)
+      const resolvedStep2Files: PickedFile[] = [];
+      const pendingStep2Count = (step2.files || []).filter(isLocalPendingFile).length;
+      if (pendingStep2Count > 0) {
         setStage(config.isReviewMode ? `Uploading ${config.terminology.loanWord.toLowerCase()} documents` : "Uploading loan documents");
-
-        for (const file of pendingStep2Files) {
+      }
+      for (const file of step2.files || []) {
+        if (isLocalPendingFile(file)) {
           const docType = getStep2DocumentType(file);
-          const url = await uploadToS3(
-            file,
-            `document/${file.name || docType}`,
-          );
+          const url = await uploadToS3(file, `document/${file.name || docType}`);
           const finalUrl =
             docType === "bank statement" && step2.bankingPassword
               ? `${url}#pwd=${encodeURIComponent(step2.bankingPassword)}`
               : url;
-
-          await createDocument(
-            {
-              customer_id: newCustomerId,
-              document_url: finalUrl,
-              type: docType,
-              document_name: file.name || docType,
-              name: file.name || docType,
-              ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
-            },
-            requestConfig,
-          );
+          resolvedStep2Files.push({ ...file, uri: finalUrl, uploaded: true });
+        } else {
+          resolvedStep2Files.push(file);
         }
-
-        setStep2((prev) => ({
-          ...prev,
-          files: prev.files.map((file) => ({ ...file, uploaded: true })),
-        }));
+      }
+      if (pendingStep2Count > 0) {
+        setStep2((prev) => ({ ...prev, files: resolvedStep2Files }));
       }
 
       const partnerRows = (step2.personDetails || []).filter(
@@ -1721,47 +1795,118 @@ export default function MultiStepApplicationForm({
         );
       }
 
-      // 3b) Upload any pending step3 (ID Proof) documents that were not manually uploaded
+      // 3b) Upload any pending step3 (ID Proof) documents to S3
       const step3Entries: Array<[keyof Step3Values, string]> = [
         ["aadharFront", "aadhaar front"],
         ["aadharBack", "aadhaar back"],
         ["pancard", "pancard"],
         ["passportPhoto", "photo"],
       ];
-      const pendingStep3Entries = step3Entries.filter(([key]) => {
-        const file = step3[key];
-        return file?.uri && !file.uri.startsWith("http") && !file.uploaded;
-      });
+      const resolvedStep3: Step3Values = { ...step3 };
+      const pendingStep3Entries = step3Entries.filter(([key]) => isLocalPendingFile(step3[key]));
       if (pendingStep3Entries.length > 0) {
         setStage("Uploading ID proof documents");
         for (const [key, docType] of pendingStep3Entries) {
           const file = step3[key];
           if (file) {
-            await uploadDocumentFile(file as PickedFile, docType, String(newCustomerId), requestConfig);
+            const s3Url = await uploadToS3(file, `document/${file.name || docType}`);
+            resolvedStep3[key] = { ...file, uri: s3Url, uploaded: true };
           }
         }
-        setStep3((prev) => ({
-          aadharFront: prev.aadharFront && !prev.aadharFront.uploaded ? { ...prev.aadharFront, uploaded: true } : prev.aadharFront,
-          aadharBack: prev.aadharBack && !prev.aadharBack.uploaded ? { ...prev.aadharBack, uploaded: true } : prev.aadharBack,
-          pancard: prev.pancard && !prev.pancard.uploaded ? { ...prev.pancard, uploaded: true } : prev.pancard,
-          passportPhoto: prev.passportPhoto && !prev.passportPhoto.uploaded ? { ...prev.passportPhoto, uploaded: true } : prev.passportPhoto,
-        }));
+        setStep3(resolvedStep3);
       }
 
-      // 3c) Upload any pending step4 certificates
+      // 3c) Upload any pending step4 certificates to S3
+      const resolvedCertificates: PickedFile[] = [];
       const pendingStep4Certs = (step4.certificates || []).filter(isLocalPendingFile);
       if (pendingStep4Certs.length > 0) {
         setStage("Uploading certificates");
-        for (const file of pendingStep4Certs) {
-          await uploadDocumentFile(file, "certificate", String(newCustomerId), requestConfig);
-        }
-        setStep4((prev) => ({
-          ...prev,
-          certificates: (prev.certificates || []).map((f: any) =>
-            isLocalPendingFile(f) ? { ...f, uploaded: true } : f,
-          ),
-        }));
       }
+      for (const file of step4.certificates || []) {
+        if (isLocalPendingFile(file)) {
+          const s3Url = await uploadToS3(file, `document/${file.name || "certificate"}`);
+          resolvedCertificates.push({ ...file, uri: s3Url, uploaded: true });
+        } else {
+          resolvedCertificates.push(file);
+        }
+      }
+      if (pendingStep4Certs.length > 0) {
+        setStep4((prev) => ({ ...prev, certificates: resolvedCertificates }));
+      }
+
+      const persistDocumentsForApplication = async (
+        targetAppId: string | number,
+        onlyNewlyUploadedInEdit: boolean,
+      ) => {
+        const appIdNum = Number(targetAppId);
+        const step2Candidates = onlyNewlyUploadedInEdit
+          ? resolvedStep2Files.filter((f) => {
+              const orig = (step2.files || []).find((x) => x === f || (x.fieldKey === f.fieldKey && x.name === f.name));
+              return orig ? isLocalPendingFile(orig) : false;
+            })
+          : resolvedStep2Files;
+
+        for (const file of step2Candidates) {
+          if (!file?.uri?.startsWith("http")) continue;
+          const docType = getStep2DocumentType(file);
+          const finalUrl =
+            docType === "bank statement" && step2.bankingPassword && !file.uri.includes("#pwd=")
+              ? `${file.uri}#pwd=${encodeURIComponent(step2.bankingPassword)}`
+              : file.uri;
+          await createDocument(
+            {
+              customer_id: newCustomerId,
+              customer_application_id: appIdNum,
+              document_url: finalUrl,
+              type: docType,
+              document_name: file.name || docType,
+              name: file.name || docType,
+              ...(docType === "bank statement" && step2.bankingPassword
+                ? { pdf_password: step2.bankingPassword }
+                : {}),
+              ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
+            },
+            requestConfig,
+          );
+        }
+
+        for (const [key, docType] of step3Entries) {
+          const file = resolvedStep3[key];
+          if (!file?.uri?.startsWith("http")) continue;
+          if (onlyNewlyUploadedInEdit && !isLocalPendingFile(step3[key])) continue;
+          await createDocument(
+            {
+              customer_id: newCustomerId,
+              customer_application_id: appIdNum,
+              document_url: file.uri,
+              type: docType,
+              document_name: file.name || docType,
+              name: file.name || docType,
+              ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
+            },
+            requestConfig,
+          );
+        }
+
+        for (const file of resolvedCertificates) {
+          if (!file?.uri?.startsWith("http")) continue;
+          if (onlyNewlyUploadedInEdit && !pendingStep4Certs.some((p) => p.name === file.name && p.size === file.size)) {
+            continue;
+          }
+          await createDocument(
+            {
+              customer_id: newCustomerId,
+              customer_application_id: appIdNum,
+              document_url: file.uri,
+              type: "certificate",
+              document_name: file.name || "certificate",
+              name: file.name || "certificate",
+              ...(useCompanyIdString ? { company_id: Number(useCompanyIdString) } : {}),
+            },
+            requestConfig,
+          );
+        }
+      };
 
       // 4) Resolve providers (matching Web: fall back to selectedProviders if providerAmounts is empty)
       const activeProviders = step0.providerAmounts?.length
@@ -1859,6 +2004,7 @@ export default function MultiStepApplicationForm({
           };
 
           await updateApplicationApi(editingApplicationId, updatePayload, requestConfig);
+          await persistDocumentsForApplication(editingApplicationId, true);
           setSubmitStatus((p) => ({ ...p, applicationCreated: true }));
         } else {
           const application_no = generateApplicationNumber();
@@ -1918,6 +2064,7 @@ export default function MultiStepApplicationForm({
             } catch (e) {
               console.warn("Tracking creation failed, continuing...", e);
             }
+            await persistDocumentsForApplication(applicationId, false);
           }
         }
       }
@@ -1936,6 +2083,7 @@ export default function MultiStepApplicationForm({
             : "Application & documents submitted successfully.",
       }));
 
+      if(scope && draft?.scope===scope) clearDraft();
       playSuccessToast();
 
       queryClient.invalidateQueries({ queryKey: ["tickets"] });
@@ -1957,6 +2105,218 @@ export default function MultiStepApplicationForm({
     }
   };
 
+  const [review, setReview] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [customerFailed, setCustomerFailed] = useState(false);
+  const [scope, setScope] = useState("");
+  const busy = isSubmitting || isUploading || creating;
+  useEffect(() => {
+    if (editMode || initialCustomerId || !selectedCompanyId) return;
+    let mounted = true;
+    AsyncStorage.getItem("token")
+      .then((token) => {
+        if (!mounted || !token) return;
+        const claims = decodeJwt(token);
+        const key = JSON.stringify([
+          sessionGeneration(), extractUserIdFromClaims(claims) ?? token, claims?.source,
+          selectedCompanyId,
+          guestCompanyId,
+          initialLoanType,
+          initialLoanCategory,
+        ]);
+        setScope(key);
+        const saved = draft;
+        if (saved?.scope !== key) return;
+        Alert.alert("Resume your draft?", "Check loan details before continuing.", [
+          { text: "Start fresh", onPress: clearDraft },
+          {
+            text: "Resume",
+            onPress: () => {
+              if (!mounted || draft !== saved) return;
+              clearDraft();
+              restored.current =
+                step0.loanType !== saved.step0.loanType ||
+                step0.businessEntityType !== saved.step0.businessEntityType;
+              setStep0(saved.step0);
+              setStep1(saved.step1);
+              setStep2(saved.step2);
+              setStep3(saved.step3);
+              setStep4(saved.step4);
+              setSkipped(saved.skipped);
+              setCustomerId(saved.customerId);
+            },
+          },
+        ]);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [
+    editMode,
+    initialCustomerId,
+    selectedCompanyId,
+    guestCompanyId,
+    initialLoanType,
+    initialLoanCategory,
+  ]);
+
+  function handleClearForm() {
+    Alert.alert(
+      "Clear application form?",
+      "This resets all entered loan details, customer info, and uploaded files so you can start fresh.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Clear Form",
+          style: "destructive",
+          onPress: () => {
+            clearDraft();
+            setStep0({
+              loanAmount: "",
+              loanType: String(normalizedInitialLoanType || "").toLowerCase(),
+              loanCategory:
+                normalizedInitialLoanCategory === "secured" ||
+                normalizedInitialLoanCategory === "unsecured"
+                  ? normalizedInitialLoanCategory
+                  : "",
+              tenure: "",
+              selectedProviders: [],
+              providerAmounts: [],
+              caseType: "fresh",
+              businessEntityType: "",
+              existingLoans: [
+                {
+                  hasRunningLoans: "no",
+                  whichLoan: "",
+                  loanAmount: "",
+                  runningEmi: "",
+                },
+              ],
+              propertyPurchaseType: "",
+              leadType: "",
+            });
+            setStep1({
+              title: "",
+              name: "",
+              contact: "",
+              email: "",
+              pan: "",
+              father_name: "",
+              mother_name: "",
+              working_address: "",
+              permanent_address: "",
+              current_address: "",
+              city: "",
+              state: "",
+              pincode: "",
+              employment_type: "",
+              dob: undefined,
+              consent_tc: true,
+              consent_marketing: true,
+            });
+            setStep2({
+              files: [],
+              bankingPassword: "",
+              personDetails: [],
+            });
+            setStep3({
+              aadharFront: null,
+              aadharBack: null,
+              pancard: null,
+              passportPhoto: null,
+            });
+            setStep4({
+              salary: "",
+              totalExperience: "",
+              existingEmi: "",
+              existingLiability: "",
+              certificates: [],
+            });
+            setSkipped({});
+            setCustomerId(null);
+            setExistingCustomerInfo(null);
+            setCustomerFailed(false);
+            setSubmitStatus({
+              applicationCreated: false,
+              docsUploaded: false,
+              docUploadFailed: false,
+              docUploadError: "",
+              lastStage: "",
+            });
+            setStep(0);
+          },
+        },
+      ],
+    );
+  }
+
+  function saveDraft() {
+    Alert.alert(
+      "Save draft for 30 minutes?",
+      "One draft stays in this app session. Closing the app clears it. Re-enter any PDF password when you return.",
+      [
+        { text: "Keep editing", style: "cancel" },
+        {
+          text: "Save & exit",
+          onPress: () => {
+            clearDraft();
+            draft = {
+              scope,
+              step0,
+              step1,
+              step2: { ...step2, bankingPassword: "" },
+              step3,
+              step4,
+              customerId,
+              skipped,
+            };
+            expires = setTimeout(clearDraft, 30 * 60 * 1000);
+            onClose();
+          },
+        },
+      ],
+    );
+  }
+  const pending = currentStepHasPendingDocs;
+  const emptyDocs = (step === 2 || step === 3) && !currentStepHasDocs;
+  const progress = step === 2 ? step2.files : step3Files;
+  const hint = editMode
+    ? ""
+    : customerFailed && !customerId && step > 1
+      ? "Customer not saved. Return to Customer to retry."
+      : step === 0 && !step0Valid
+        ? !step0.loanAmount
+          ? "Enter ₹50,000 to ₹10 crore"
+          : !step0.loanType
+            ? "Choose a loan type"
+            : !step0.tenure
+              ? "Select a tenure"
+              : !step0.providerAmounts.length
+                ? "Select at least one provider below"
+                : "Check required fields and amounts"
+        : step === 1
+          ? customerFailed
+            ? "Customer could not be saved. Check your connection and retry."
+            : basicError ||
+              (!step1Valid
+                ? "Complete the required customer details"
+                : customerId
+                  ? ""
+                  : "Continue saves the customer before document upload.")
+          : step === 2 || step === 3
+            ? emptyDocs
+              ? "No files added · You can continue without files"
+              : progress.filter((f) => !isLocalPendingFile(f)).length +
+                " of " +
+                progress.length +
+                " files uploaded" +
+                (pending ? " · Upload below" : "")
+            : step === 4 && !step4Valid
+              ? "Enter annual income of at least ₹50,000"
+              : "";
+  const confirming = useRef(false);
+
   const checkRotateInterpolate = checkRotate.interpolate({
     inputRange: [0, 1],
     outputRange: ["0deg", "360deg"],
@@ -1968,16 +2328,70 @@ export default function MultiStepApplicationForm({
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
     >
-      <HorizontalStepper
-        steps={dynamicSteps}
-        currentStep={step}
-        skippedSteps={skipped}
-        maxStepAllowed={maxStepAllowed}
-        onStepPress={(index) => {
-          if (index <= step) return setStep(index);
-          if (index <= maxStepAllowed) setStep(index);
-        }}
+      <Journey
+        titles={dynamicSteps.map((s) => s.title)}
+        index={step}
+        max={busy ? -1 : !editMode && !customerId ? Math.min(1, maxStepAllowed) : maxStepAllowed}
+        skipped={skipped}
+        go={setStep}
+        save={scope && !busy && !submitStatus.applicationCreated ? saveDraft : undefined}
+        clear={!editMode && !busy && !submitStatus.applicationCreated ? handleClearForm : undefined}
       />
+      {review && (
+        <Review
+          loan={step0}
+          person={step1}
+          extra={step4}
+          documents={[
+            step2.files.length
+              ? step2.files.length + " supporting files"
+              : "No supporting files added",
+            ["Aadhaar front", "Aadhaar back", "PAN", "Photo"]
+              .filter(
+                (_, i) =>
+                  [step3.aadharFront, step3.aadharBack, step3.pancard, step3.passportPhoto][i],
+              )
+              .join(", ") || "No ID files added",
+          ]}
+          close={() => setReview(false)}
+          edit={(index) => {
+            setReview(false);
+            setStep(index);
+          }}
+          confirm={() => {
+            if (!canSubmit || confirming.current) return;
+            confirming.current = true;
+            setReview(false);
+            void submit().finally(() => {
+              confirming.current = false;
+            });
+          }}
+        />
+      )}
+
+      {!editMode && existingCustomerInfo && (
+        <View
+          style={{
+            marginHorizontal: 16,
+            marginTop: 8,
+            paddingVertical: 9,
+            paddingHorizontal: 12,
+            borderRadius: 10,
+            backgroundColor: "rgba(16,185,129,0.10)",
+            borderWidth: 1,
+            borderColor: "rgba(16,185,129,0.35)",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <Feather name="user-check" size={16} color="#10B981" />
+          <Text style={{ flex: 1, color: theme.colors.onSurface, fontSize: 12, lineHeight: 17 }}>
+            <Text style={{ fontWeight: "800", color: "#10B981" }}>Existing Customer Found: </Text>
+            {existingCustomerInfo.name || "Customer"} (ID #{existingCustomerInfo.id}) linked. Upload fresh documents for this application.
+          </Text>
+        </View>
+      )}
 
       {partnerName && (
         <View
@@ -2030,7 +2444,13 @@ export default function MultiStepApplicationForm({
           <View style={{ padding: 14 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
               <Feather
-                name={submitStatus.docUploadFailed ? "alert-circle" : submitStatus.docsUploaded ? "check-circle" : "clock"}
+                name={
+                  submitStatus.docUploadFailed
+                    ? "alert-circle"
+                    : submitStatus.docsUploaded
+                      ? "check-circle"
+                      : "clock"
+                }
                 size={18}
                 color={submitStatus.docUploadFailed ? "#EF4444" : "#22C55E"}
               />
@@ -2044,14 +2464,16 @@ export default function MultiStepApplicationForm({
                 {submitStatus.docUploadFailed
                   ? "Action Required"
                   : submitStatus.docsUploaded
-                  ? "Application Submitted"
-                  : "Processing…"}
+                    ? "Application Submitted"
+                    : "Processing…"}
               </Text>
             </View>
 
             {submitStatus.docUploadFailed && (
               <>
-                <Text style={{ color: theme.colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 }}>
+                <Text
+                  style={{ color: theme.colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 }}
+                >
                   {submitStatus.applicationCreated
                     ? "Application saved, but a follow-up step failed. Please retry."
                     : "Submission failed. Please check the error below and retry."}
@@ -2103,27 +2525,24 @@ export default function MultiStepApplicationForm({
 
       <ScrollView
         ref={formScrollRef}
+        refreshControl={pageRefresh}
         style={{ flex: 1 }}
         contentContainerStyle={{
           padding: 20,
-          paddingBottom: 220 + insets.bottom,
+          paddingBottom: 48,
         }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
         {step === 0 && (
-          <Step0LoanDetails
-            value={step0}
-            onChange={setStep0}
-            onValidityChange={setStep0Valid}
-          />
+          <Step0LoanDetails value={step0} onChange={setStep0} onValidityChange={setStep0Valid} />
         )}
 
         {step === 1 && (
           <Step1BasicDetails
             value={step1}
             onChange={setStep1}
-            onValidityChange={() => {}}
+            onValidityChange={setCustomerFieldsValid}
             loanType={step0.loanType}
           />
         )}
@@ -2181,9 +2600,7 @@ export default function MultiStepApplicationForm({
               flexDirection: "row",
               gap: 8,
               shadowColor:
-                currentStepHasPendingDocs && !isUploading
-                  ? theme.colors.secondary
-                  : "transparent",
+                currentStepHasPendingDocs && !isUploading ? theme.colors.secondary : "transparent",
               shadowOffset: { width: 0, height: 4 },
               shadowOpacity: 0.3,
               shadowRadius: 8,
@@ -2286,10 +2703,7 @@ export default function MultiStepApplicationForm({
               />
               <Animated.View
                 style={{
-                  transform: [
-                    { scale: checkScale },
-                    { rotate: checkRotateInterpolate },
-                  ],
+                  transform: [{ scale: checkScale }, { rotate: checkRotateInterpolate }],
                 }}
               >
                 <Feather name="check" size={46} color="#FFFFFF" />
@@ -2360,8 +2774,8 @@ export default function MultiStepApplicationForm({
                 lineHeight: 22,
               }}
             >
-              Your {config.isReviewMode ? config.terminology.loanWord.toLowerCase() : "loan"} application has been
-              successfully submitted for processing.
+              Your {config.isReviewMode ? config.terminology.loanWord.toLowerCase() : "loan"}{" "}
+              application has been successfully submitted for processing.
             </Text>
 
             {/* Bottom accent bar */}
@@ -2379,8 +2793,7 @@ export default function MultiStepApplicationForm({
                     height: 4,
                     width: n === 2 ? 28 : 12,
                     borderRadius: 2,
-                    backgroundColor:
-                      n === 2 ? theme.colors.primary : `${theme.colors.primary}40`,
+                    backgroundColor: n === 2 ? theme.colors.primary : `${theme.colors.primary}40`,
                   }}
                 />
               ))}
@@ -2390,13 +2803,25 @@ export default function MultiStepApplicationForm({
       )}
 
       {/* ── Footer action buttons ───────────────────────────── */}
+      {!!hint && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{
+            paddingHorizontal: 16,
+            paddingVertical: 6,
+            fontSize: 13,
+            textAlign: "center",
+            color:
+              customerFailed && !customerId ? theme.colors.error : theme.colors.onSurfaceVariant,
+            backgroundColor: theme.colors.surface,
+          }}
+        >
+          {hint}
+        </Text>
+      )}
       <View
         style={{
-          position: "absolute",
-          bottom: 0,
-          left: 0,
-          right: 0,
-          paddingTop: 14,
+          paddingTop: 8,
           paddingHorizontal: 16,
           paddingBottom: 16 + insets.bottom,
           flexDirection: "row",
@@ -2413,6 +2838,7 @@ export default function MultiStepApplicationForm({
       >
         {/* Back / Cancel */}
         <TouchableOpacity
+          disabled={busy}
           onPress={back}
           style={{
             flex: 1,
@@ -2446,15 +2872,17 @@ export default function MultiStepApplicationForm({
         {step === 4 ? (
           /* Submit */
           <TouchableOpacity
-            onPress={submit}
+            onPress={() => {
+              Keyboard.dismiss();
+              if (editMode) void submit();
+              else setReview(true);
+            }}
             disabled={!canSubmit}
             style={{
               flex: 2,
               paddingVertical: 15,
               borderRadius: 14,
-              backgroundColor: canSubmit
-                ? theme.colors.primary
-                : theme.colors.surfaceVariant,
+              backgroundColor: canSubmit ? theme.colors.primary : theme.colors.surfaceVariant,
               alignItems: "center",
               justifyContent: "center",
               flexDirection: "row",
@@ -2484,79 +2912,81 @@ export default function MultiStepApplicationForm({
                   ? "Uploading…"
                   : "Saving…"
                 : editMode
-                ? editingApplicationId
-                  ? "Update Application"
-                  : "Save Documents"
-                : "Submit Application"}
+                  ? editingApplicationId
+                    ? "Update Application"
+                    : "Save Documents"
+                  : "Review"}
             </Text>
           </TouchableOpacity>
         ) : (
           <>
             {/* Skip button (steps 2 & 3) */}
-            {(step === 2 || step === 3) && (
+            {(step === 2 || step === 3) && (editMode || emptyDocs) && (
               <TouchableOpacity
+                disabled={busy}
                 onPress={skipThisStep}
                 activeOpacity={0.85}
                 style={{
+                  flex: editMode ? undefined : 1.5,
                   paddingVertical: 15,
                   paddingHorizontal: 20,
                   borderRadius: 14,
                   borderWidth: 1.5,
-                  borderColor: theme.colors.tertiaryContainer,
+                  borderColor: theme.colors.primary,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: `${theme.colors.tertiaryContainer}80`,
+                  backgroundColor: theme.colors.primary,
                 }}
               >
                 <Text
                   style={{
-                    color: theme.colors.onTertiaryContainer,
+                    color: theme.colors.onPrimary,
                     fontWeight: "800",
                     fontSize: 14,
                   }}
                 >
-                  Skip
+                  {editMode ? "Skip" : "Add later  →"}
                 </Text>
               </TouchableOpacity>
             )}
 
             {/* Next */}
-            <TouchableOpacity
-              onPress={next}
-              disabled={!canGoNext}
-              style={{
-                flex: 1,
-                paddingVertical: 15,
-                borderRadius: 14,
-                backgroundColor: canGoNext
-                  ? theme.colors.primary
-                  : theme.colors.surfaceVariant,
-                alignItems: "center",
-                justifyContent: "center",
-                flexDirection: "row",
-                gap: 6,
-                shadowColor: canGoNext ? theme.colors.primary : "transparent",
-                shadowOffset: { width: 0, height: 5 },
-                shadowOpacity: 0.4,
-                shadowRadius: 10,
-                elevation: canGoNext ? 6 : 0,
-              }}
-            >
-              <Text
+            {(!emptyDocs || editMode) && (
+              <TouchableOpacity
+                onPress={next}
+                disabled={!canGoNext || busy}
                 style={{
-                  color: canGoNext ? "#FFFFFF" : theme.colors.onSurfaceVariant,
-                  fontWeight: "800",
-                  fontSize: 15,
+                  flex: 1,
+                  paddingVertical: 15,
+                  borderRadius: 14,
+                  backgroundColor: canGoNext ? theme.colors.primary : theme.colors.surfaceVariant,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexDirection: "row",
+                  gap: 6,
+                  shadowColor: canGoNext ? theme.colors.primary : "transparent",
+                  shadowOffset: { width: 0, height: 5 },
+                  shadowOpacity: 0.4,
+                  shadowRadius: 10,
+                  elevation: canGoNext ? 6 : 0,
                 }}
               >
-                Continue
-              </Text>
-              <Feather
-                name="chevron-right"
-                size={16}
-                color={canGoNext ? "#FFFFFF" : theme.colors.onSurfaceVariant}
-              />
-            </TouchableOpacity>
+                <Text
+                  style={{
+                    color: canGoNext ? "#FFFFFF" : theme.colors.onSurfaceVariant,
+                    fontWeight: "800",
+                    fontSize: 15,
+                  }}
+                >
+                  {creating ? "Saving…" : "Continue"}
+                </Text>
+                <Feather
+                  name="chevron-right"
+                  size={16}
+                  color={canGoNext ? "#FFFFFF" : theme.colors.onSurfaceVariant}
+                />
+              </TouchableOpacity>
+            )}
           </>
         )}
       </View>

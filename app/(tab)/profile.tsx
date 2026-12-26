@@ -1,15 +1,19 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
+import { useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Buffer } from "buffer";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  ScrollView,
+  Keyboard,
   TouchableOpacity,
   View,
 } from "react-native";
 import { Snackbar, Text, useTheme } from "react-native-paper";
 
+import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
+import { useProfileSaving, type ProfileSaving } from "@/components/ui/profile/useProfileSaving";
 import { updateField } from "@/redux/features/profileSlice";
 import { RootState } from "@/redux/store";
 import { useDispatch, useSelector } from "react-redux";
@@ -25,7 +29,6 @@ import { FormProvider, useForm } from "react-hook-form";
 
 import {
   useAggregatorDetails,
-  useUpdateAggregator,
 } from "@/hooks/useAggregator";
 import { useProfile, useUpdateUser } from "@/hooks/useAuth";
 
@@ -112,7 +115,76 @@ const getOmsProfileValues = (claims: any, storedUser: any) => {
   };
 };
 
+// -------- helpers: backend url <-> RHF file object --------
+const urlToFile = (v: any) => {
+  if (!v) return null;
+  if (typeof v === "string") return { uri: v };
+  if (typeof v?.uri === "string") return v;
+  return null;
+};
+
+const normalizeDocsFromBackend = (docs: any) => ({
+  aadhaarFront: urlToFile(docs?.aadhaarFront),
+  aadhaarBack: urlToFile(docs?.aadhaarBack),
+  panCard: urlToFile(docs?.panCard),
+  gstCertificate: urlToFile(docs?.gstCertificate),
+  incorporationCertificate: urlToFile(docs?.incorporationCertificate),
+  bankStatement: urlToFile(docs?.bankStatement),
+  cancelledCheque: urlToFile(docs?.cancelledCheque),
+  addressProof: urlToFile(docs?.addressProof),
+  // authorizedSignatory: urlToFile(docs?.authorizedSignatory),
+});
+
+const fieldLabel = (field: string) => field === "username" ? "name" : field === "contact" ? "phone" :
+  field.replace(/([A-Z])/g, " $1").toLowerCase();
+
+function SaveIndicator({ saving }: { saving: ProfileSaving }) {
+  const { colors } = useTheme();
+  const { state, files } = saving;
+  const stages = Object.values(files);
+  const fileError = stages.includes("error");
+  const failed = !!state.failed.length || fileError;
+  const busy = state.pending || stages.includes("uploading") || stages.includes("saving");
+  const invalid = state.invalid[0];
+  const color = failed || invalid ? colors.error : colors.onSecondaryContainer;
+  const message = state.failed.length ? "Not saved · " + state.failed.map(fieldLabel).join(", ")
+    : fileError ? "File not saved"
+    : invalid ? "Check " + fieldLabel(invalid) + " · not saved"
+    : busy ? (stages.includes("uploading") ? "Uploading…" : "Saving…")
+    : state.saved ? "All changes saved" : "Changes save automatically";
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48,
+      backgroundColor: colors.secondaryContainer, paddingHorizontal: 18, paddingVertical: 4 }}>
+      {busy && !failed && !invalid ? <ActivityIndicator size="small" color={color} /> :
+        <Ionicons name={failed || invalid ? "alert-circle-outline" : state.saved ? "checkmark-circle" : "cloud-outline"} size={20} color={color} />}
+      <Text style={{ flex: 1, color, fontWeight: "600" }} accessibilityLiveRegion="polite">{message}</Text>
+      {failed && <TouchableOpacity accessibilityRole="button" style={{ padding: 12 }} onPress={saving.retry}>
+        <Text style={{ color: colors.primary, fontWeight: "700" }}>Retry</Text>
+      </TouchableOpacity>}
+    </View>
+  );
+}
+
 export default function ProfileScreen() {
+  const pageRefresh = usePageRefresh(async () => {
+    if (isEditMode || saving.state.pending || saving.state.failed.length ||
+        saving.state.invalid.length || Object.values(saving.files).some(Boolean)) {
+      showSnack("Finish saving changes before refreshing.");
+      return;
+    }
+    if (isOmsStaff && !isAggregatorMember) {
+      setProfileRefresh(v => v + 1);
+      return;
+    }
+    const before = JSON.stringify(methods.getValues());
+    const result = await reloadUser();
+    if (!profileId || isOmsStaff || result.isError || result.data?.profileId !== profileId) return;
+    const updated = await reloadProfile();
+    if (updated.isSuccess && ownerId && JSON.stringify(methods.getValues()) === before) {
+      hydrated.current = null;
+      setManualRefresh(v => v + 1);
+    }
+  });
   const theme = useTheme();
   const dispatch = useDispatch();
   const s = useSelector((state: RootState) => state.profile);
@@ -132,49 +204,20 @@ export default function ProfileScreen() {
   };
 
   // ---------------- FETCH AUTH PROFILE ----------------
-  const { data: user, isLoading: loadingUser } = useProfile(
+  const { data: user, refetch: reloadUser, isLoading: loadingUser } = useProfile(
     authLoaded && (!isOmsStaff || isAggregatorMember),
   );
   const profileId = user?.profileId;
 
   // ---------------- FETCH AGGREGATOR PROFILE ----------------
-  const { data: aggProfile, isLoading: loadingAgg } = useAggregatorDetails(
+  const { data: aggProfile, refetch: reloadProfile, isLoading: loadingAgg } = useAggregatorDetails(
     !isOmsStaff ? (profileId ?? "") : "",
   );
 
-  // ---------------- UPDATE MUTATION ----------------
-  const updateAgg = useUpdateAggregator();
   const updateUser = useUpdateUser();
 
-  // -------- helpers: backend url <-> RHF file object --------
-  const urlToFile = (v: any) => {
-    if (!v) return null;
-    if (typeof v === "string") return { uri: v };
-    if (typeof v?.uri === "string") return v;
-    return null;
-  };
-
-  const normalizeDocsFromBackend = (docs: any) => ({
-    aadhaarFront: urlToFile(docs?.aadhaarFront),
-    aadhaarBack: urlToFile(docs?.aadhaarBack),
-    panCard: urlToFile(docs?.panCard),
-    gstCertificate: urlToFile(docs?.gstCertificate),
-    incorporationCertificate: urlToFile(docs?.incorporationCertificate),
-    bankStatement: urlToFile(docs?.bankStatement),
-    cancelledCheque: urlToFile(docs?.cancelledCheque),
-    addressProof: urlToFile(docs?.addressProof),
-    // authorizedSignatory: urlToFile(docs?.authorizedSignatory),
-  });
-
-  const toDocUrl = (f: any) => {
-    if (!f) return null;
-    if (typeof f === "string") return f;
-    if (typeof f?.uri === "string") return f.uri;
-    return null;
-  };
-
   // ---------------- REACT-HOOK-FORM ----------------
-  const methods = useForm({
+  const methods = useForm<any>({
     resolver: yupResolver(MasterProfileSchema),
     defaultValues: {
       ...s,
@@ -197,17 +240,32 @@ export default function ProfileScreen() {
     reValidateMode: "onChange",
   });
 
-  const formContextValue = useMemo(() => {
-    return { isEditMode, activeTab };
-  }, [isEditMode, activeTab]);
+  const isAdmin = !isOmsStaff && !isAggregatorMember && user?.role?.toUpperCase() === "AGGREGATOR_ADMIN";
+  const ownerId = isAdmin && user?._id && aggProfile?._id === profileId ? aggProfile?._id : undefined;
+  const { kycRequest } = useLocalSearchParams<{ kycRequest?: string }>();
+  const lastKycRequest = useRef<string | undefined>(undefined);
+  const profileScroll = useRef<KeyboardAwareScrollView>(null);
+  useEffect(() => {
+    if (!ownerId || !kycRequest || lastKycRequest.current === kycRequest) return;
+    lastKycRequest.current = kycRequest;
+    setActiveTab("kyc");
+    profileScroll.current?.scrollToPosition(0, 0, false);
+  }, [ownerId, kycRequest]);
+
+  const saving = useProfileSaving(methods, isAdmin ? user?._id : undefined, ownerId);
+  const [profileRefresh, setProfileRefresh] = useState(0);
+  const [manualRefresh, setManualRefresh] = useState(0);
+  const hydrated = useRef<string | null>(null);
+  const formContextValue = useMemo(() => ({
+    isEditMode: !!ownerId || isEditMode, activeTab, flush: saving.flush,
+  }), [isEditMode, activeTab, ownerId, saving.flush]);
 
   useEffect(() => {
     let mounted = true;
 
     const loadOmsProfile = async () => {
-      const [storedUserType, storedAuthSource, storedToken, storedUser] =
+      const [storedAuthSource, storedToken, storedUser] =
         await Promise.all([
-          AsyncStorage.getItem("userType"),
           AsyncStorage.getItem("authSource"),
           AsyncStorage.getItem("token"),
           AsyncStorage.getItem("user"),
@@ -247,7 +305,7 @@ export default function ProfileScreen() {
     return () => {
       mounted = false;
     };
-  }, [methods]);
+  }, [methods, profileRefresh]);
 
   // ---------------- MAP USER PROFILE TO FORM (For Aggregator Members) ----------------
   useEffect(() => {
@@ -284,7 +342,15 @@ export default function ProfileScreen() {
 
   // ---------------- MAP BACKEND DATA → FORM + REDUX ----------------
   useEffect(() => {
-    if (isOmsStaff || !aggProfile) return;
+    if (isOmsStaff || isAggregatorMember || !aggProfile) return;
+    // Mutations invalidate React Query caches. Never reset a draft while the
+    // user is typing in another field or a file is still being uploaded.
+    if (ownerId && hydrated.current === ownerId) {
+      methods.setValue("kycStatus", aggProfile.kycStatus);
+      methods.setValue("kycRejectionReason", aggProfile.kycRejectionReason);
+      return;
+    }
+    hydrated.current = ownerId ?? null;
 
     const { firstName, lastName } = splitName(aggProfile.user?.username);
     const normalizedDocs = normalizeDocsFromBackend(aggProfile.documents);
@@ -310,8 +376,7 @@ export default function ProfileScreen() {
 
     const avatarFromBackend = urlToFile(aggProfile.user?.photoUrl);
 
-    const currentAvatar = methods.getValues("avatar");
-    const avatarToUse = currentAvatar?.uri ? currentAvatar : avatarFromBackend;
+    const avatarToUse = avatarFromBackend;
 
     methods.reset({
       ...aggProfile,
@@ -324,7 +389,7 @@ export default function ProfileScreen() {
       lastName,
       avatar: avatarToUse,
     } as any);
-  }, [aggProfile, dispatch, isOmsStaff, methods]);
+  }, [aggProfile, dispatch, isOmsStaff, isAggregatorMember, methods, ownerId, manualRefresh]);
 
   const hasRegisteredBusiness = methods.watch("hasRegisteredBusiness");
   const isFreelance =
@@ -359,7 +424,7 @@ export default function ProfileScreen() {
     );
   }
 
-  if (!isOmsStaff && !profileId) {
+  if (!isOmsStaff && (!profileId || (isAdmin && !ownerId))) {
     return (
       <View
         style={{
@@ -395,63 +460,6 @@ export default function ProfileScreen() {
         });
       }
 
-      if (isAggregatorMember || isOmsStaff) {
-        setIsEditMode(false);
-        showSnack("Profile updated successfully");
-        return;
-      }
-
-      const normalizedDocuments = {
-        aadhaarFront: toDocUrl(values.documents?.aadhaarFront),
-        aadhaarBack: toDocUrl(values.documents?.aadhaarBack),
-        panCard: toDocUrl(values.documents?.panCard),
-        gstCertificate: toDocUrl(values.documents?.gstCertificate),
-        incorporationCertificate: toDocUrl(
-          values.documents?.incorporationCertificate,
-        ),
-        bankStatement: toDocUrl(values.documents?.bankStatement),
-        cancelledCheque: toDocUrl(values.documents?.cancelledCheque),
-        addressProof: toDocUrl(values.documents?.addressProof),
-        // authorizedSignatory: toDocUrl(values.documents?.authorizedSignatory),
-      };
-
-      if (aggProfile?._id) {
-        await updateAgg.mutateAsync({
-          id: aggProfile?._id,
-          hasRegisteredBusiness: values.hasRegisteredBusiness,
-          companyName: values.companyName,
-          businessType: values.businessType,
-          registeredAddress: values.registeredAddress,
-          city: values.city,
-          state: values.state,
-          pincode: values.pincode,
-          gstNumber: values.gstNumber,
-          panNumber: values.panNumber,
-          tanNumber: values.tanNumber,
-          cinNumber: values.cinNumber,
-          websiteUrl: values.websiteUrl,
-          pocName: values.pocName,
-
-          aadhaarNumber: values.aadhaarNumber,
-
-          documents: normalizedDocuments,
-
-          bankName: values.bankName,
-          accountNumber: values.accountNumber,
-          ifscCode: values.ifscCode,
-          accountHolderName: values.accountHolderName,
-          isBankVerified: values.isBankVerified,
-
-          kycStatus: values.kycStatus,
-          kycRejectionReason: values.kycRejectionReason,
-          totalApplicationsSubmitted: values.totalApplicationsSubmitted,
-          totalApplicationsDisbursed: values.totalApplicationsDisbursed,
-          totalCommissionEarned: values.totalCommissionEarned,
-          totalPaidOut: values.totalPaidOut,
-          pendingPayout: values.pendingPayout,
-        });
-      }
-
       setIsEditMode(false);
       showSnack("Profile updated successfully");
     } catch (e: any) {
@@ -460,20 +468,20 @@ export default function ProfileScreen() {
   };
 
   const renderTab = () => {
-    if (isOmsStaff || isAggregatorMember) {
+    if (!isAdmin) {
       return <ProfileTab uiState={formContextValue} onSnack={showSnack} />;
     }
 
     switch (activeTab) {
       case "profile":
-        return <ProfileTab uiState={formContextValue} onSnack={showSnack} />;
+        return <ProfileTab uiState={formContextValue} saving={saving} onSnack={showSnack} />;
       case "business":
         if (isFreelance) return null;
         return <BusinessTab uiState={formContextValue} />;
       case "banking":
         return <BankingTab uiState={formContextValue} />;
       case "kyc":
-        return <KYCTab uiState={formContextValue} />;
+        return <KYCTab saving={saving} />;
       default:
         return null;
     }
@@ -481,7 +489,11 @@ export default function ProfileScreen() {
 
   return (
     <FormProvider {...methods}>
-      <ScrollView
+      {isAdmin && <SaveIndicator saving={saving} />}
+      <KeyboardAwareScrollView ref={profileScroll} refreshControl={pageRefresh}
+        enableOnAndroid
+        keyboardShouldPersistTaps="handled"
+        extraScrollHeight={24}
         style={{ flex: 1, backgroundColor: theme.colors.background }}
         contentContainerStyle={{ padding: 20, paddingBottom: 120 }}
       >
@@ -504,11 +516,11 @@ export default function ProfileScreen() {
               variant="bodyMedium"
               style={{ color: theme.colors.onSurfaceVariant }}
             >
-              Manage your account.
+              {isAdmin ? "Tap a field to edit your details." : "Manage your account."}
             </Text>
           </View>
 
-          {(!isOmsStaff || isAggregatorMember) && (
+          {!isAdmin && (!isOmsStaff || isAggregatorMember) && (
             <View style={{ flexDirection: "row", gap: 8 }}>
               <TouchableOpacity
                 onPress={() => setIsEditMode((p) => !p)}
@@ -565,7 +577,7 @@ export default function ProfileScreen() {
           )}
         </View>
 
-        {!isOmsStaff && !isAggregatorMember && (
+        {isAdmin && (
           <View
             style={{
               flexDirection: "row",
@@ -596,8 +608,12 @@ export default function ProfileScreen() {
             ].map((tab) => (
               <TouchableOpacity
                 key={tab.key}
-                onPress={() => setActiveTab(tab.key)}
-                style={{ alignItems: "center", width: 70, paddingVertical: 2 }}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  saving.flush();
+                  setActiveTab(tab.key);
+                }}
+                style={{ alignItems: "center", flex: 1, paddingVertical: 6 }}
               >
                 <Ionicons
                   name={tab.icon as any}
@@ -641,7 +657,7 @@ export default function ProfileScreen() {
 
         <View>{renderTab()}</View>
         <View style={{ height: 60 }} />
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <View
         style={{

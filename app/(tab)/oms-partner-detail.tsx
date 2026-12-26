@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
@@ -10,7 +11,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -180,7 +180,7 @@ export default function OmsPartnerDetailScreen() {
   const applications = restAppsData?.results || [];
   const tickets = ticketsData?.data?.results || [];
   const isLoading = activeTab === "apps" ? isAppsLoading : isTicketsLoading;
-  const onRefresh = activeTab === "apps" ? refetchApps : refetchTickets;
+  const pageRefresh = usePageRefresh(() => activeTab === "apps" ? refetchApps() : refetchTickets());
 
   const bg = isDark ? "#0D1117" : "#F5F7FF";
   const cardBg = isDark ? "#161B27" : "#FFFFFF";
@@ -404,6 +404,20 @@ export default function OmsPartnerDetailScreen() {
               { headers: { companyid: String(params.companyId) } }
             )
             .catch(() => {});
+
+          if (appId && Number(appId) !== Number(createdAppId)) {
+            await coreApi
+              .post(
+                "/clone-application-documents",
+                {
+                  sourceApplicationId: Number(appId),
+                  targetApplicationId: Number(createdAppId),
+                  company_id: Number(params.companyId),
+                },
+                { headers: { companyid: String(params.companyId) } }
+              )
+              .catch(() => {});
+          }
         }
 
         setCloneSuccessMsg(`Application #${appNo} cloned to ${selectedProvider} successfully!`);
@@ -700,7 +714,7 @@ export default function OmsPartnerDetailScreen() {
             renderItem={renderAppCard}
             contentContainerStyle={{ paddingBottom: 40 }}
             showsVerticalScrollIndicator={false}
-            refreshControl={<RefreshControl refreshing={false} onRefresh={onRefresh} />}
+            refreshControl={pageRefresh}
             ListEmptyComponent={
               <View style={{ alignItems: "center", paddingVertical: 40, borderStyle: "dashed", borderWidth: 1, borderColor, borderRadius: 16, marginTop: 10 }}>
                 <Ionicons name="document-text-outline" size={44} color={labelColor} style={{ opacity: 0.5, marginBottom: 10 }} />
@@ -743,7 +757,7 @@ export default function OmsPartnerDetailScreen() {
             renderItem={renderTicketCard}
             contentContainerStyle={{ paddingBottom: 40 }}
             showsVerticalScrollIndicator={false}
-            refreshControl={<RefreshControl refreshing={false} onRefresh={onRefresh} />}
+            refreshControl={pageRefresh}
             ListEmptyComponent={
               <Text style={{ color: labelColor, textAlign: "center", marginTop: 40 }}>
                 No tickets found for this partner.

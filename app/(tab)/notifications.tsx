@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useQueryClient } from "@tanstack/react-query";
@@ -201,6 +202,7 @@ const getNotificationTarget = (
 };
 
 export default function NotificationsScreen() {
+  const pageRefresh = usePageRefresh(() => refetch());
   const theme = useTheme();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -293,9 +295,9 @@ export default function NotificationsScreen() {
 
   if (error) {
     return (
-      <View
-        style={{
-          flex: 1,
+      <ScrollView refreshControl={pageRefresh}
+        contentContainerStyle={{
+          flexGrow: 1,
           backgroundColor: theme.colors.background,
           alignItems: "center",
           justifyContent: "center",
@@ -324,12 +326,12 @@ export default function NotificationsScreen() {
             Retry
           </Text>
         </TouchableOpacity>
-      </View>
+      </ScrollView>
     );
   }
 
   return (
-    <ScrollView
+    <ScrollView refreshControl={pageRefresh}
       contentContainerStyle={{
         paddingVertical: 8,
         paddingBottom: 120,

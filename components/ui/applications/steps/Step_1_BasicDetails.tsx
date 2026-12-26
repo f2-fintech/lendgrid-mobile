@@ -1,3 +1,4 @@
+import { useFieldOutline } from "./useFieldOutline";
 import { Feather } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Constants from "expo-constants";
@@ -109,6 +110,7 @@ export default function Step1BasicDetails({
   disabled,
 }: Props) {
   const theme = useTheme();
+  const { focused, outline, focusProps } = useFieldOutline();
 
   const [titleModal, setTitleModal] = useState(false);
   const [empModal, setEmpModal] = useState(false);
@@ -213,10 +215,7 @@ export default function Step1BasicDetails({
           alignItems: "center",
           gap: 10,
           paddingHorizontal: 16,
-          borderWidth: errorFor(key) ? 1 : 0,
-          borderColor: errorFor(key) ? "#EF4444" : "transparent",
-          borderRadius: 16,
-          backgroundColor: theme.colors.surfaceVariant,
+          ...outline(focused === key, errorFor(key)),
         }}
       >
         <Feather
@@ -227,7 +226,7 @@ export default function Step1BasicDetails({
         <TextInput
           value={val}
           onChangeText={onText}
-          onBlur={() => markTouched(key)}
+          {...focusProps(key, () => markTouched(key))}
           placeholder={placeholder}
           placeholderTextColor={theme.colors.onSurfaceVariant}
           keyboardType={opts?.keyboardType}
@@ -263,11 +262,8 @@ export default function Step1BasicDetails({
         }}
         activeOpacity={0.85}
         style={{
-          padding: 16,
-          borderWidth: errorFor(key) ? 1 : 0,
-          borderColor: errorFor(key) ? "#EF4444" : "transparent",
-          borderRadius: 16,
-          backgroundColor: theme.colors.surfaceVariant,
+          paddingVertical: 15, paddingHorizontal: 10,
+          ...outline(key === "title" ? titleModal : empModal, errorFor(key)),
           flexDirection: "row",
           alignItems: "center",
           gap: 12,
@@ -365,7 +361,7 @@ export default function Step1BasicDetails({
 
   const set = (patch: Partial<Step1Values>) => onChange({ ...value, ...patch });
 
-  const [showUserInfo, setShowUserInfo] = useState(true);
+
 
   const onDobChange = (event: any, selectedDate?: Date) => {
     if (Platform.OS !== "ios") setShowDobPicker(false);
@@ -390,57 +386,10 @@ export default function Step1BasicDetails({
 
   return (
     <View pointerEvents={disabled ? "none" : "auto"} style={{ opacity: disabled ? 0.7 : 1 }}>
-      {showUserInfo && (
-        <View
-          style={{
-            backgroundColor: theme.colors.secondaryContainer,
-            padding: 14,
-            borderRadius: 16,
-            marginBottom: 24,
-            flexDirection: "row",
-            alignItems: "flex-start",
-            gap: 10,
-          }}
-        >
-          <Feather
-            name="user"
-            size={18}
-            color={theme.colors.onSecondaryContainer}
-            style={{ marginTop: 2 }}
-          />
 
-          <Text
-            style={{
-              flex: 1,
-              fontSize: 13,
-              color: theme.colors.onSecondaryContainer,
-              lineHeight: 20,
-            }}
-          >
-            Fill customer personal & contact details. Minimum age: 20 years.
-          </Text>
-
-          <TouchableOpacity
-            onPress={() => setShowUserInfo(false)}
-            activeOpacity={0.7}
-            style={{
-              padding: 4,
-              borderRadius: 999,
-              marginTop: -2,
-            }}
-          >
-            <Feather
-              name="x"
-              size={18}
-              color={theme.colors.onSecondaryContainer}
-            />
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Title + Name */}
+      <Text style={{color:theme.colors.primary,fontWeight:"800",marginBottom:12}}>Personal details · Age 20 or older</Text>
       <View style={{ flexDirection: "row", gap: 12 }}>
-        <View style={{ flex: 1 }}>
+        <View style={{ width: 128 }}>
           {pickRow(
             "title",
             "Title*",
@@ -516,7 +465,7 @@ export default function Step1BasicDetails({
         { autoCapitalize: "words" },
       )}
 
-      {/* Addresses */}
+      <Text style={{color:theme.colors.primary,fontWeight:"800",marginVertical:12}}>Address details</Text>
       {input(
         "working_address",
         "Working Address*",
@@ -537,6 +486,9 @@ export default function Step1BasicDetails({
         { autoCapitalize: "sentences" },
       )}
 
+      {!!value.permanent_address && value.current_address!==value.permanent_address && (
+        <TouchableOpacity onPress={()=>set({current_address:value.permanent_address})} style={{paddingVertical:12}}><Text style={{color:theme.colors.primary,fontWeight:"700"}}>Copy permanent address to current address</Text></TouchableOpacity>
+      )}
       {input(
         "current_address",
         "Current Address*",
@@ -599,10 +551,7 @@ export default function Step1BasicDetails({
           activeOpacity={0.85}
           style={{
             padding: 14,
-            borderWidth: 1.5,
-            borderColor: errorFor("dob") ? "#EF4444" : theme.colors.outline,
-            borderRadius: 12,
-            backgroundColor: theme.colors.surface,
+            ...outline(showDobPicker, errorFor("dob")),
             flexDirection: "row",
             alignItems: "center",
             gap: 10,

@@ -2,7 +2,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "axios";
 import Constants from "expo-constants";
-import { router } from "expo-router";
+import { activeToken } from "./mobileSession";
 
 const extra = Constants.expoConfig?.extra as any;
 
@@ -33,7 +33,10 @@ export const coreApi = axios.create({
 // Attach token + companyId to BOTH instances
 [gqlApi, restApi, coreApi].forEach((instance) => {
   instance.interceptors.request.use(async (config) => {
-    const token = await AsyncStorage.getItem("token");
+    const login = (instance === restApi && config.url === "/login") ||
+      (instance === gqlApi && /\blogin\s*\(/.test(config.data?.query ?? ""));
+    if (login) config.headers["X-LendGrid-Mobile"] = "1";
+    const token = login ? null : await activeToken();
     const companyId = await AsyncStorage.getItem("companyId");
     const isAllCompanyScope = (config.params as any)?._cid === "all";
 
@@ -73,14 +76,28 @@ export const coreApi = axios.create({
   });
 
   instance.interceptors.response.use(
-    (response) => response,
-    async (error) => {
-      if (error?.response?.status === 401) {
-        console.warn("[AXIOS] 401 Unauthorized. Clearing token globally.");
-        await AsyncStorage.removeItem("token");
-        await AsyncStorage.removeItem("omsToken");
-        await AsyncStorage.removeItem("accessToken");
-        router.replace("/(auth)/signin");
+    async response => {
+      const raw = response.headers["x-mobile-refresh"];
+      const login = response.data?.data?.login ?? response.data?.data;
+      if (raw && login?.access_token) login.refresh_token = raw;
+      const gqlError = response.data?.errors?.[0];
+      if (instance === gqlApi && (gqlError?.extensions?.code === "UNAUTHENTICATED" || gqlError?.message === "Unauthorized")) {
+        const auth = response.config.headers.Authorization;
+        if (typeof auth === "string") await activeToken(auth.slice(7));
+      }
+      return response;
+    },
+    async error => {
+      const config = error.config;
+      const auth = config?.headers?.Authorization;
+      // Never replay a write. A 401 from a secondary service is not a logout.
+      if (error.response?.status === 401 && typeof auth === "string" && !config._retried) {
+        const previous = auth.slice(7);
+        const token = await activeToken(previous);
+        if (token && token !== previous && config.method === "get") {
+          config._retried = true;
+          return instance.request(config);
+        }
       }
       return Promise.reject(error);
     }

@@ -1,3 +1,4 @@
+import { usePageRefresh } from "@/hooks/usePageRefresh";
 import { useTicketHistory } from "@/hooks/use-ticket-history_rest";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -20,6 +21,7 @@ import PagerView from "@/components/ui/PagerViewWrapper";
 import { ActivityIndicator, TouchableRipple } from "react-native-paper";
 import dayjs from "dayjs";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import type { OmsSubordinateItem } from "@/apis/modules/applications.api_rest";
 import MultiStepApplicationForm from "../applications/MultiStepApplicationForm";
 
 const capitalizeWords = (str?: string) => {
@@ -61,12 +63,16 @@ type Props = {
   setTicketsRowsPerPageInput: (v: string) => void;
 
   isOmsSales?: boolean;
+  currentUserId?: string;
+  hasTeamAccess?: boolean;
+  teamMembers?: OmsSubordinateItem[];
+  selectedTeamMember?: string;
+  onSelectTeamMember?: (val: string) => void;
   lockedTab?: "applications" | "tickets";
   hasSelectedCompany?: boolean;
   notificationTicketId?: string;
   startDate?: string;
   setStartDate?: (d?: string) => void;
-  endDate?: string;
   endDate?: string;
   setEndDate?: (d?: string) => void;
 };
@@ -211,6 +217,8 @@ function AppTicketCard({
   lender,
   amount,
   dateLabel,
+  appliedByName,
+  isViewOnly = false,
   showHistoryIcon,
   ticketId,
   initiallyOpenHistory = false,
@@ -381,6 +389,13 @@ function AppTicketCard({
               <Text style={styles.detailValue}>{amount || "NA"}</Text>
             </View>
 
+            {!!appliedByName && (
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Applied By</Text>
+                <Text style={styles.detailValue}>{appliedByName}</Text>
+              </View>
+            )}
+
             {!!dateLabel && (
               <View
                 style={[
@@ -426,6 +441,41 @@ function AppTicketCard({
                       />
                     </View>
                   </Pressable>
+                )}
+
+                {isViewOnly && !onEditDocuments && (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: theme.dark
+                        ? "rgba(255,255,255,0.14)"
+                        : "rgba(15,23,42,0.12)",
+                      backgroundColor: theme.dark
+                        ? "rgba(255,255,255,0.05)"
+                        : "rgba(15,23,42,0.04)",
+                      gap: 5,
+                    }}
+                  >
+                    <Feather
+                      name="eye"
+                      size={12}
+                      color={theme.colors.onSurfaceVariant}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: "600",
+                        color: theme.colors.onSurfaceVariant,
+                      }}
+                    >
+                      View Only
+                    </Text>
+                  </View>
                 )}
 
                 {!!onEditDocuments && (
@@ -761,6 +811,11 @@ export default function ApplicationsTicketsView(props: Props) {
     ticketsRowsPerPageInput,
     setTicketsRowsPerPageInput,
     isOmsSales = false,
+    currentUserId,
+    hasTeamAccess = false,
+    teamMembers = [],
+    selectedTeamMember = "all",
+    onSelectTeamMember,
     lockedTab,
     hasSelectedCompany = false,
     notificationTicketId,
@@ -842,7 +897,7 @@ export default function ApplicationsTicketsView(props: Props) {
         bottom: 0,
       },
       modalContainer: {
-        width: "100%",
+        width: "100%" as const,
         maxWidth: 340,
         backgroundColor: isDark ? "#1E293B" : "#FFFFFF",
         borderRadius: 20,
@@ -1612,6 +1667,66 @@ export default function ApplicationsTicketsView(props: Props) {
     );
   };
 
+  const renderTeamFilterBar = () => {
+    if (!hasTeamAccess || teamMembers.length <= 1 || !onSelectTeamMember) {
+      return null;
+    }
+
+    const chipOptions: { key: string; label: string }[] = [
+      { key: "all", label: "All Team" },
+      ...(currentUserId ? [{ key: String(currentUserId), label: "My Only" }] : []),
+      ...teamMembers
+        .filter((m) => !currentUserId || String(m.id) !== String(currentUserId))
+        .map((m) => ({
+          key: String(m.id),
+          label: m.username,
+        })),
+    ];
+
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ marginTop: 8, marginBottom: 4 }}
+        contentContainerStyle={{ gap: 8, paddingRight: 12 }}
+      >
+        {chipOptions.map((opt) => {
+          const isSelected = String(selectedTeamMember) === opt.key;
+          return (
+            <Pressable
+              key={opt.key}
+              onPress={() => onSelectTeamMember(opt.key)}
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 7,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: isSelected
+                  ? theme.colors.primary
+                  : surfacePalette.controlBorder,
+                backgroundColor: isSelected
+                  ? `${theme.colors.primary}1A`
+                  : surfacePalette.control,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: isSelected ? "700" : "600",
+                  color: isSelected
+                    ? theme.colors.primary
+                    : theme.colors.onSurfaceVariant,
+                }}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    );
+  };
+
   const renderPagination = ({
     value,
     onChangeText,
@@ -1780,6 +1895,7 @@ export default function ApplicationsTicketsView(props: Props) {
           </View>
         )}
         <Text style={styles.cardSubtitle}>Recent submissions</Text>
+        {renderTeamFilterBar()}
       </View>
 
       <View
@@ -1799,6 +1915,11 @@ export default function ApplicationsTicketsView(props: Props) {
         {filteredApps.map((app: any) => {
           const status = "Submitted";
           const statusColor = getStatusColor(status);
+          const isOwnRecord =
+            !hasTeamAccess ||
+            !currentUserId ||
+            app.appliedBy == null ||
+            String(app.appliedBy) === String(currentUserId);
 
           return (
             <AppTicketCard
@@ -1814,10 +1935,16 @@ export default function ApplicationsTicketsView(props: Props) {
               lender={app.applicationProvider}
               amount={formatCurrency(app.applicationAmount)}
               dateLabel={`Submitted: ${formatDate(app.applicationDate)}`}
-              onEditDocuments={() => {
-                setEditDocsCustomerId(app.customerId || app.customer_id);
-                setEditDocsAppId(app.applicationId);
-              }}
+              appliedByName={hasTeamAccess ? app.appliedByName : undefined}
+              isViewOnly={!isOwnRecord}
+              onEditDocuments={
+                isOwnRecord
+                  ? () => {
+                      setEditDocsCustomerId(app.customerId || app.customer_id);
+                      setEditDocsAppId(app.applicationId);
+                    }
+                  : undefined
+              }
             />
           );
         })}
@@ -1987,6 +2114,7 @@ export default function ApplicationsTicketsView(props: Props) {
           <Text style={styles.cardSubtitle}>
             Track and manage all loan tickets
           </Text>
+          {renderTeamFilterBar()}
         </View>
 
         {/* Dynamic Date Filter Button */}
@@ -2059,6 +2187,11 @@ export default function ApplicationsTicketsView(props: Props) {
           const shouldOpenHistory =
             !!notificationTicketId &&
             String(ticket.ticketId) === String(notificationTicketId);
+          const isOwnRecord =
+            !hasTeamAccess ||
+            !currentUserId ||
+            ticket.appliedBy == null ||
+            String(ticket.appliedBy) === String(currentUserId);
 
           return (
             <AppTicketCard
@@ -2072,13 +2205,19 @@ export default function ApplicationsTicketsView(props: Props) {
               lender={ticket.applicationProvider}
               amount={formatCurrency(ticket.applicationAmount)}
               dateLabel={`Created: ${formatDate(ticket.created_at || ticket.createdAt)}`}
+              appliedByName={hasTeamAccess ? ticket.appliedByName : undefined}
+              isViewOnly={!isOwnRecord}
               showHistoryIcon
               ticketId={ticket.ticketId}
               initiallyOpenHistory={shouldOpenHistory}
-              onEditDocuments={() => {
-                setEditDocsCustomerId(ticket.customerId || ticket.customer_id);
-                setEditDocsAppId(ticket.applicationId);
-              }}
+              onEditDocuments={
+                isOwnRecord
+                  ? () => {
+                      setEditDocsCustomerId(ticket.customerId || ticket.customer_id);
+                      setEditDocsAppId(ticket.applicationId);
+                    }
+                  : undefined
+              }
             />
           );
         })}
@@ -2155,11 +2294,15 @@ export default function ApplicationsTicketsView(props: Props) {
     </>
   );
 
+  const appsRefresh = usePageRefresh(() => refetchApps?.());
+  const ticketsRefresh = usePageRefresh(() => refetchTickets?.());
+
   if (lockedTab) {
     const showCreateButton = lockedTab === "applications";
     return (
       <View style={{ flex: 1 }}>
         <ScrollView
+          refreshControl={showCreateButton ? appsRefresh : ticketsRefresh}
           style={styles.scrollView}
           contentContainerStyle={{
             paddingBottom: lockedTab === "applications" ? 160 : 100,
@@ -2273,6 +2416,7 @@ export default function ApplicationsTicketsView(props: Props) {
       >
         <View key="applications">
           <ScrollView
+            refreshControl={appsRefresh}
             style={styles.scrollView}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
@@ -2290,6 +2434,7 @@ export default function ApplicationsTicketsView(props: Props) {
 
         <View key="tickets">
           <ScrollView
+            refreshControl={ticketsRefresh}
             style={styles.scrollView}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
