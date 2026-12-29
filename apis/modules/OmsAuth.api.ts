@@ -20,6 +20,10 @@ export interface OmsPasswordResponse {
   message?: string;
 }
 
+export function isSourcerDesignation(designation: unknown) {
+  return String(designation ?? "").trim().toLowerCase() === "sourcer";
+}
+
 // OMS backend uses ResponseFormatter.success → { statusCode, message, data: { access_token } }
 // restRequest<T> already unwraps resp.data (the axios response body),
 // so the full shape coming back is the envelope itself.
@@ -31,7 +35,7 @@ export const omsAuthApi = {
       data: OmsLoginResponse;
     }>("/login", {
       method: "POST",
-      data: payload,
+      data: { ...payload, portal: "lendgrid" },
     });
 
     // Unwrap the ResponseFormatter envelope → { access_token }

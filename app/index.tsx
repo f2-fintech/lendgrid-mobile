@@ -1,3 +1,4 @@
+import { isSourcerDesignation } from "@/apis/modules/OmsAuth.api";
 import { setGraphqlAuthToken } from "@/apis/config/graphql_Notification_Client";
 import { ROUTES } from "@/assets/constants/routes";
 import CustomSplashScreen from "@/components/common/CustomSplashScreen";
@@ -68,25 +69,48 @@ export default function Index() {
         if (!alive) return;
 
         if (token) {
-          const role = String(decodeJwt(token)?.role || "").toLowerCase();
-          if (role === "aggregator_member") {
-            await AsyncStorage.multiSet([
-              ["userType", "sales"],
-              ["authSource", "oms"],
-            ]);
-          }
+          const claims = decodeJwt(token);
+          const role = String(claims?.role || "").toLowerCase();
+          const authSource = await AsyncStorage.getItem("authSource");
+          const isEmployee =
+            String(authSource || claims?.source || "").toLowerCase() === "oms" &&
+            role !== "aggregator_admin" &&
+            role !== "aggregator_member";
 
-          if (
-            userType === "sales" ||
-            role === "aggregator_member" ||
-            role === "sales" ||
-            role === "lendgrid_sales"
-          ) {
-            setNextRoute("/(tab)/tickets");
-          } else if (userType === "oms_viewer") {
-            setNextRoute("/(tab)/oms-partners");
+          if (isEmployee && isSourcerDesignation(claims?.designation)) {
+            await AsyncStorage.multiRemove([
+              "token",
+              "refreshToken",
+              "user",
+              "companyId",
+              "userType",
+              "userId",
+              "authSource",
+              "selectedCompanyId",
+              "selectedAggregatorId",
+            ]);
+            setGraphqlAuthToken(null);
+            setNextRoute(ROUTES.signin);
           } else {
-            setNextRoute(ROUTES.Dashboard);
+            if (role === "aggregator_member") {
+              await AsyncStorage.multiSet([
+                ["userType", "sales"],
+                ["authSource", "oms"],
+              ]);
+            }
+
+            if (
+              userType === "sales" ||
+              role === "aggregator_member" ||
+              role === "sales" ||
+              role === "lendgrid_sales"
+            ) {
+              setNextRoute("/(tab)/tickets");
+            } else if (userType === "oms_viewer") {
+              setNextRoute("/(tab)/oms-partners");
+            } else {
+              setNextRoute(ROUTES.Dashboard);
+            }
           }
         } else {
           // If no token, check for a deferred deep link (Play Install Referrer)
