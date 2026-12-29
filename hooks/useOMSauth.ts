@@ -9,7 +9,7 @@ import {
 } from "@/apis/config/graphql_Notification_Client";
 import { restRequest } from "@/apis/config/restClient";
 
-import { omsAuthApi, OmsLoginPayload } from "@/apis/modules/OmsAuth.api";
+import { isSourcerDesignation, omsAuthApi, OmsLoginPayload } from "@/apis/modules/OmsAuth.api";
 import { ROUTES } from "@/assets/constants/routes";
 import {
   clearLocalNotifications,
@@ -109,6 +109,13 @@ export function useOmsLogin() {
       }
 
       const decoded = decodeJwt(result.access_token);
+      if (isSourcerDesignation(decoded?.designation)) {
+        onError(
+          "You are a sourcer, please try login as a partner or contact support",
+        );
+        return;
+      }
+
       const role = decoded?.role?.toLowerCase() || "";
 
       if (__DEV__) {
@@ -263,7 +270,12 @@ export function useOmsLogin() {
         data: err?.response?.data,
         fullError: err,
       });
-      onError(err?.message || "Login failed");
+      const serverMsg = err?.response?.data?.message;
+      onError(
+        (Array.isArray(serverMsg) ? serverMsg[0] : serverMsg) ||
+          err?.message ||
+          "Login failed",
+      );
     } finally {
       setIsPending(false);
     }
